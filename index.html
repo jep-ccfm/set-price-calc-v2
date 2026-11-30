@@ -6612,7 +6612,8 @@ const SBO_CODES=[
 /* 아쿠아메디 = 사방넷 출고 엑셀에 찍힌 발주 타입 그대로 (2026-10-28 확인 — 19줄 전부 「온라인B2B_아쿠아메디」) */
 const SBO_TYPE={ready:'오프라인B2B_레디영', pharmmall:'온라인B2B_자사몰 약사전용관', barofarm:'온라인B2B_바로팜', aquamedi:'온라인B2B_아쿠아메디',
   sample:'무상출고',   /* 내부샘플 — 발주 타입은 무상출고, 관리메모1 에 「내부샘플」 (2026-11-09 사용자 확인) */
-  rysample:'무상출고'}; /* 레디영 샘플 — 무상출고, 관리메모1 「레디영 샘플 · 용도」 (2026-11-30) */
+  rysample:'오프라인B2B_레디영'}; /* 레디영 샘플 — 발주 타입은 레디영(사용자 요청 2026-11-30), 관리메모1 「레디영 샘플 · 용도」 · 주문번호 RYS…
+                                    → 출고 엑셀을 올릴 때 이 표시로 레디영 매출(약국 공급)과 갈라 「레디영 샘플」로 담습니다 */
 /* 우리 품목명 → [상품코드, 사방넷 상품명] */
 function sboCodeMap_(so){
   const m={};
@@ -7210,6 +7211,9 @@ function sboMerge(store,lines,oldInv){
     /* 내부샘플 주문 (2026-11-09) — 대시보드가 관리메모1 「내부샘플 주문」 · 주문번호 SMP… 로 넣습니다.
        B2B 매출 발주가 아니어도 담아야 송장이 찍혔을 때 샘플 재고에 더할 수 있습니다 (매출 집계엔 안 들어감) */
     const isSmp=/내부\s*샘플/.test(type+' '+memoAll)||/^SMP\d/.test(String(L['주문번호']||L['쇼핑몰주문번호']||''));
+    /* 레디영 샘플 (2026-11-30) — 발주 타입은 레디영이지만 무상 샘플입니다. 관리메모1 「레디영 샘플」 · 주문번호 RYS… 로 알아보고
+       「약국 공급」(레디영 매출·발주 대조·매출 시트)에 섞이지 않게 따로 담습니다 */
+    const isRys=/레디영\s*샘플/.test(memoAll)||/^RYS\d/.test(String(L['주문번호']||L['쇼핑몰주문번호']||''));
     /* 아쿠아메디는 발주타입 이름에 B2B 가 안 붙을 수도 있어 채널 이름으로도 받습니다 */
     if(!isInf&&!isSmp&&!/B2B/i.test(type)&&!/아쿠아|개인약국/.test(type)){ st.notB2B++; return; }
     const cancel=/취소/.test(L['진행상태']||'');
@@ -7231,7 +7235,7 @@ function sboMerge(store,lines,oldInv){
     }
     const it=sboItem_(L['출고상품명']);
     if(!it.known) w('「'+L['출고상품명']+'」('+L['상품코드']+') — 품목표에서 못 찾았습니다');
-    const ch=isInf?{memo:'인플루언서 체험단'}:isSmp?{memo:'내부샘플'}:SBO_CHANNELS.filter(function(c){ return c.re.test(type); })[0];
+    const ch=isRys?{memo:'레디영 샘플'}:isInf?{memo:'인플루언서 체험단'}:isSmp?{memo:'내부샘플'}:SBO_CHANNELS.filter(function(c){ return c.re.test(type); })[0];
     if(!ch) w('발주타입 「'+type+'」 을 어느 채널로 볼지 모릅니다');
     const tel=L['전화번호1']||L['전화번호2']||'';
     const tl=sboDigits_(tel).length;
@@ -7693,7 +7697,7 @@ function sboTypeOf_(chId){
 }
 /* ---------- 레디영 샘플 (무상출고) (2026-11-30) ----------
    레디영이 요청한 샘플(거래선 홍보용 등)을 내부샘플처럼 품목·수량을 골라 사방넷 발주 엑셀로 내보내고 기록합니다.
-   매출이 아니라 무상출고 — 발주 타입 「무상출고」, 관리메모1 「레디영 샘플」. 레디영 발주·명세서·이카운트엔 안 들어갑니다.
+   매출이 아니라 무상출고 — 발주 타입은 레디영(오프라인B2B_레디영)이지만 관리메모1 「레디영 샘플」로 매출과 갈라 담습니다. 레디영 발주·명세서·이카운트엔 안 들어갑니다.
    첫 건: 이대환 팀장(레디영 글로벌) 제주 신라면세점 뷰티랩 중국 거래선 샘플 11 SKU × 20 (본부장 승인 11/12).
    lib.rySample = [{id, ono:'RYS날짜-n', date, by, why, recv, tel, addr, msg, items:[{item,qty}], at}] */
 function rySampleOf_(){ lib.rySample=Array.isArray(lib.rySample)?lib.rySample:[]; return lib.rySample; }
@@ -7713,7 +7717,7 @@ function buildRySample_(){
   h.textContent='🎁 레디영 샘플 (무상출고)'+(L.length?' — 기록 '+L.length+'건':'');
   wrap.appendChild(h);
   const nt=document.createElement('div');nt.className='hint';nt.style.margin='-4px 0 10px';
-  nt.innerHTML='레디영이 요청한 샘플을 품목·수량을 골라 <b>사방넷 발주 엑셀(발주 타입 무상출고)</b>로 받고 기록합니다. 매출·명세서·이카운트엔 들어가지 않습니다.';
+  nt.innerHTML='레디영이 요청한 샘플을 품목·수량을 골라 <b>사방넷 발주 엑셀(발주 타입 '+settleEsc_(sboTypeOf_('rysample'))+')</b>로 받고 기록합니다. 관리메모1 「레디영 샘플」로 매출과 갈라 담아 매출·명세서·이카운트엔 들어가지 않습니다.';
   wrap.appendChild(nt);
   /* 입력 */
   const D=rySampleDraft=rySampleDraft||Object.assign({why:'',date:sboToday_(),by:'',qty:{}},RY_SAMPLE_DEF);
