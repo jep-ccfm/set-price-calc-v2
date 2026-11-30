@@ -1950,6 +1950,7 @@ function renderCompany(k){
     g1.body.appendChild(entrySyncLink());
     g1.body.appendChild(buildRyShipList());
     g1.body.appendChild(buildOrders('ready','ready'));
+    g1.body.appendChild(buildRySample_());
     box.appendChild(g1.group);
 
     const g2=groupBox(2,'🔍 맞는지 점검',
@@ -6610,7 +6611,8 @@ const SBO_CODES=[
 ];
 /* 아쿠아메디 = 사방넷 출고 엑셀에 찍힌 발주 타입 그대로 (2026-10-28 확인 — 19줄 전부 「온라인B2B_아쿠아메디」) */
 const SBO_TYPE={ready:'오프라인B2B_레디영', pharmmall:'온라인B2B_자사몰 약사전용관', barofarm:'온라인B2B_바로팜', aquamedi:'온라인B2B_아쿠아메디',
-  sample:'무상출고'};   /* 내부샘플 — 발주 타입은 무상출고, 관리메모1 에 「내부샘플」 (2026-11-09 사용자 확인) */
+  sample:'무상출고',   /* 내부샘플 — 발주 타입은 무상출고, 관리메모1 에 「내부샘플」 (2026-11-09 사용자 확인) */
+  rysample:'무상출고'}; /* 레디영 샘플 — 무상출고, 관리메모1 「레디영 샘플 · 용도」 (2026-11-30) */
 /* 우리 품목명 → [상품코드, 사방넷 상품명] */
 function sboCodeMap_(so){
   const m={};
@@ -6654,7 +6656,20 @@ function sboToday_(){
    관리메모에 적습니다. 출고 대조도 「주문 + 증정」 수량으로 맞춰, 남는 증정분이 다른 주문 출고로
    잡히지 않게 합니다. 끝나면 「출고할 주문」의 단추로 끕니다 (매출·정산은 주문 수량 그대로). */
 /* 기간 — 주문일 기준 10/1~11/30 (11/30 까지 연장 2026-10-28). 끝나면 따로 끄지 않아도 증정이 빠집니다 */
-const BF_PROMO_DEF={on:true,buy:5,get:1,from:'2026-10-01',to:'2026-11-30',label:'바로팜 프로모션 5+1'};
+/* 12월도 5+1 그대로 — 12/31 주문까지 (12월 프로모션 EVENT 1, 본부장 컨펌 2026-11-25) */
+const BF_PROMO_DEF={on:true,buy:5,get:1,from:'2026-10-01',to:'2026-12-31',label:'바로팜 프로모션 5+1'};
+/* ---------- 12월 프로모션 EVENT 2 · 구매 금액별 사은품 (2026-12-01~12-31) ----------
+   주문 한 건 결제금액(부가세 포함 판매금액)이 20만 원 이상 → 유쎄라블 올페이스 텐션 마스크팩 5매,
+   30만 원 이상 → 유쎄라블·루비알엔 앰플 겔 마스크 각 3매. 구간별로 해당 혜택만 (중복 없음).
+   사은품은 창고에서 주문과 같이 나가야 하므로 「출고할 주문」 · 사방넷 발주 엑셀에 0원 줄로 붙습니다 (5+1 안 붙음). */
+const BF_AMT_GIFT={from:'2026-12-01',to:'2026-12-31',tiers:[
+  {min:300000,label:'30만원 이상 사은품',items:[['유쎄라블 앰플 겔 마스크',3],['루비알엔 앰플 겔 마스크',3]]},
+  {min:200000,label:'20만원 이상 사은품',items:[['유쎄라블 올페이스 텐션 마스크팩',5]]}]};
+function bfAmtGift_(d){
+  const dt=String((d&&d.date)||'').slice(0,10); if(!dt||dt<BF_AMT_GIFT.from||dt>BF_AMT_GIFT.to) return null;
+  const t=Number(d.total)||0;
+  return BF_AMT_GIFT.tiers.filter(function(x){ return t>=x.min; })[0]||null;
+}
 function bfPromo_(){ const v=lib.bfPromo; return Object.assign({},BF_PROMO_DEF,(v&&typeof v==='object')?v:{}); }
 function bfBonus_(q,date){ const P=bfPromo_(); if(!P.on||!P.buy) return 0;
   const d=String(date||'').slice(0,10); if(d&&((P.from&&d<P.from)||(P.to&&d>P.to))) return 0;
@@ -6693,8 +6708,18 @@ function bfFreeOf_(d){
    · 포인트 스티커: 주문 수량에 맞춰 (주문한 세트 수 × 3품목)
    홍보물은 자사에서 직배송 — 사방넷엔 안 넣고 수량만 셉니다 (2026-10-19)
    11/30 주문까지 연장 (2026-10-28) — 목록은 주문월(10월 · 11월)로 나눠 봅니다.
-   「첫 구매」는 기간 전체로 봅니다 — 10월에 X배너를 받은 약국은 11월 같은 세트 재구매 땐 없습니다. */
-const BF_KIT={from:'2026-10-01',to:'2026-11-30'};
+   「첫 구매」는 기간 전체로 봅니다 — 10월에 X배너를 받은 약국은 11월 같은 세트 재구매 땐 없습니다.
+   ── 12월 (EVENT 3 · 본부장 컨펌 2026-11-25) ── 조건이 「세트 구매」→「라인별 앰플·크림 10개 이상」으로 바뀝니다.
+   · 대상 라인: 유쎄라블 · 루비알엔 · 비타터닝 (포어시그널은 10/23 바로팜에서 빠짐)
+   · 한 주문에서 그 라인의 앰플·크림(아이크림 포함, 세트 속 품목도 셈, 5+1 증정분은 안 셈) 합계가 10개 이상이면 그 라인 홍보물
+   · X배너: 약국·라인마다 1개 (10~11월에 같은 라인 X배너를 받았으면 다시 안 줌) · 쇼카드: 첫 구매 때 그 라인 주문 품목당 1장
+   · 포인트 스티커: 그 라인 주문 수량만큼 · 1월부터 순차 발송 */
+const BF_KIT={from:'2026-10-01',to:'2026-12-31'};
+const BF_KIT_DEC='2026-12-01';
+const BF_KIT_LINES=[
+  {k:'유쎄라블',re:/유쎄라블/,ac:/볼륨필인|실프팅|리프팅샷|타이트닝샷|아이크림/},
+  {k:'루비알엔',re:/루비\s*알엔|ruby\s*rn/i,ac:/토닝샷|피코샷/},
+  {k:'비타터닝',re:/비타\s*터닝/,ac:/나노샷|캡슐/}];
 function bfKitLang_(t){
   t=String(t||''); const L=[];
   if(/중국|중문|중어|chinese/i.test(t)) L.push('중문');
@@ -6709,6 +6734,28 @@ function bfKitRows_(){
     (led.months[mk].docs||[]).forEach(function(d){
       const dt=String(d.date||''); if(dt<BF_KIT.from||dt>BF_KIT.to) return;
       const m=d.meta||{};
+      if(dt>=BF_KIT_DEC){
+        /* 12월 — 라인별 앰플·크림 10개 이상 */
+        const per={};
+        (d.items||[]).forEach(function(it){
+          if(!(Number(it.supply)||0)&&!(Number(it.vat)||0)) return;   /* 취소로 0원 된 품목 */
+          const q=Number(it.qty)||0, st=bfSetOf_(it.name);
+          (st?st.items:[it.name]).forEach(function(n){
+            const ln=BF_KIT_LINES.filter(function(x){ return x.re.test(n); })[0]; if(!ln) return;
+            const nm=itemLabel(n);
+            const g=per[ln.k]=per[ln.k]||{line:ln,ac:0,iq:{}};
+            g.iq[nm]=(g.iq[nm]||0)+q;
+            if(ln.ac.test(nm)) g.ac+=q;
+          });
+        });
+        Object.keys(per).forEach(function(k){
+          const g=per[k]; if(g.ac<10) return;
+          lines.push({date:dt,serial:String(d.serial||''),store:d.branch||'미상',set:{k:k,items:Object.keys(g.iq)},
+            name:'앰플·크림 '+g.ac+'개',qty:g.ac,bonus:0,iq:g.iq,dec:true,
+            req:String(m['요청사항']||''),addr:m['배송지']||'',tel:telFix_(m['전화'])});
+        });
+        return;
+      }
       (d.items||[]).forEach(function(it){
         const s=bfSetOf_(it.name); if(!s) return;
         const q=Number(it.qty)||0;
@@ -6722,7 +6769,7 @@ function bfKitRows_(){
   lines.forEach(function(l){
     const k=l.store+'|'+l.set.k; l.first=!seen[k]; seen[k]=1;
     l.banner=l.first?1:0; l.card=l.first?l.set.items.length:0;
-    l.sticker=(l.qty+l.bonus)*l.set.items.length;
+    l.sticker=l.iq?Object.keys(l.iq).reduce(function(a,n){ return a+l.iq[n]; },0):(l.qty+l.bonus)*l.set.items.length;
     l.lang=bfKitLang_(l.req); l.key=l.serial+'|'+l.set.k;
   });
   return lines;
@@ -6752,7 +6799,7 @@ function buildBfKitList_(){
   const h=document.createElement('div');h.className='sec-h';
   const hs=document.createElement('span');
   const left=all.filter(function(l){ return !S[l.key]; }).length;
-  hs.textContent='🎁 세트 홍보물 — '+mN+'월 주문 (X배너 · 쇼카드 · 포인트 스티커)'+(left?' — 보낼 '+left+'건':'');
+  hs.textContent='🎁 '+(bfKitMonth>=BF_KIT_DEC.slice(0,7)?'':'세트 ')+'홍보물 — '+mN+'월 주문 (X배너 · 쇼카드 · 포인트 스티커)'+(left?' — 보낼 '+left+'건':'');
   h.appendChild(hs);
   const tools=document.createElement('div');tools.className='sh-tools';h.appendChild(tools);
   months.forEach(function(mk){
@@ -6784,7 +6831,9 @@ function buildBfKitList_(){
   }
   wrap.appendChild(h);
   const nt=document.createElement('div');nt.className='hint';nt.style.margin='-4px 0 10px';
-  nt.innerHTML='이벤트 기간(10/1~11/30) <b>세트 주문</b> 약국에 주는 홍보물입니다 — 지금은 <b>'+mN+'월 주문</b>만 봅니다 (바로팜 이벤트 혜택 2 · <b>11월부터 순차 발송</b> · <b>자사 직배송</b>이라 사방넷 발주 엑셀엔 넣지 않습니다).<br>'+
+  if(bfKitMonth>=BF_KIT_DEC.slice(0,7)) nt.innerHTML='<b>12월 조건</b> — 한 주문에서 <b>라인별(유쎄라블·루비알엔·비타터닝) 앰플·크림 10개 이상</b>(아이크림 포함 · 세트 속 품목 포함 · 5+1 증정분 제외)이면 그 라인 홍보물을 줍니다. <b>1월부터 순차 발송</b> · 자사 직배송이라 사방넷 발주 엑셀엔 넣지 않습니다.<br>'+
+    '<b>X배너</b> 약국·라인마다 1개 (10~11월에 같은 라인을 받았으면 없음 · 한국어 + 중/영/일, 결제 「요청사항」) · <b>쇼카드</b> 첫 구매 때 그 라인 주문 품목당 1장 · <b>포인트 스티커</b> 그 라인 주문 수량만큼. 보낸 줄은 「보냄」을 누르세요.';
+  else nt.innerHTML='이벤트 기간(10/1~11/30) <b>세트 주문</b> 약국에 주는 홍보물입니다 — 지금은 <b>'+mN+'월 주문</b>만 봅니다 (바로팜 이벤트 혜택 2 · <b>11월부터 순차 발송</b> · <b>자사 직배송</b>이라 사방넷 발주 엑셀엔 넣지 않습니다).<br>'+
     '<b>X배너</b> 약국·세트마다 첫 구매 1개 — 10월에 받은 약국은 11월 재구매 땐 없음 (한국어 + 중/영/일 중 하나, 결제 「요청사항」) · <b>쇼카드</b> 첫 구매 때 품목당 1장 · '+
     '<b>포인트 스티커</b> 주문 세트 수 × 3품목. 보낸 줄은 「보냄」을 누르세요.';
   wrap.appendChild(nt);
@@ -6797,7 +6846,7 @@ function buildBfKitList_(){
         if(l.banner){ const k=l.set.k+' · 한국어+'+(l.lang||'미기재'); ban[k]=(ban[k]||0)+1; }
         l.set.items.forEach(function(nm){
           if(l.card) card[nm]=(card[nm]||0)+1;
-          stk[nm]=(stk[nm]||0)+l.qty;
+          stk[nm]=(stk[nm]||0)+(l.iq?(l.iq[nm]||0):l.qty);
         });
       });
       const sumOf=function(o){ return Object.keys(o).reduce(function(a,k){ return a+o[k]; },0); };
@@ -6816,7 +6865,7 @@ function buildBfKitList_(){
   }
   if(!rows.length){
     const e=document.createElement('div');e.className='hint';
-    e.textContent=all.length?'✅ '+mN+'월 홍보물을 모두 보냈습니다.':'아직 '+mN+'월 세트 주문이 없습니다 — 파트너센터 주문내역에 「메라블 ○○ SET」이 들어오면 여기에 뜹니다.';
+    e.textContent=all.length?'✅ '+mN+'월 홍보물을 모두 보냈습니다.':(bfKitMonth>=BF_KIT_DEC.slice(0,7)?'아직 '+mN+'월에 라인별 앰플·크림 10개 이상 주문이 없습니다.':'아직 '+mN+'월 세트 주문이 없습니다 — 파트너센터 주문내역에 「메라블 ○○ SET」이 들어오면 여기에 뜹니다.');
     wrap.appendChild(e); return wrap;
   }
   const t=document.createElement('table');t.className='led-table';t.style.minWidth='900px';
@@ -6827,7 +6876,7 @@ function buildBfKitList_(){
     const esc=function(x){ return String(x||'').replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
     tr.innerHTML='<td style="white-space:nowrap;">'+l.date+'</td>'+
       '<td><b>'+esc(l.store)+'</b><div style="font-size:11.5px;color:var(--ink-mute);">'+esc(l.addr)+'</div></td>'+
-      '<td>'+esc(l.set.k)+' SET × '+l.qty+'</td>'+
+      '<td>'+(l.dec?esc(l.set.k)+' '+esc(l.name)+'<div style="font-size:11px;color:var(--ink-mute);">'+Object.keys(l.iq).map(function(n){ return esc(n.replace(/^(유쎄라블|루비알엔|비타터닝)\s*/,''))+' '+l.iq[n]; }).join(' · ')+'</div>':esc(l.set.k)+' SET × '+l.qty)+'</td>'+
       '<td>'+(l.banner?('1개 · 한국어+'+(l.lang?'<b>'+l.lang+'</b>':'<span style="color:var(--warn);">언어 미기재 — 약국 확인</span>')):'<span style="color:var(--ink-mute);">재구매 — 없음</span>')+'</td>'+
       '<td style="text-align:right;">'+(l.card?l.card+'장':'-')+'</td>'+
       '<td style="text-align:right;">'+l.sticker+'장</td>'+
@@ -7039,7 +7088,7 @@ async function sboOrderXlsx(chId,rows,opt){
     /* 예전 출고와 같은 곳이면 사방넷에 적혀 있던 주소1·주소2를 그대로 씁니다 */
     const sp=(pl&&pl.a1)?{a1:pl.a1,a2:pl.a2}:sboSplitAddr_(r.addr);
     const a1=sp.a1, a2=sp.a2;
-    const bonus=(chId==='barofarm')?bfBonus_(r.qty,r.date):0;
+    const bonus=(chId==='barofarm'&&!r.gift)?bfBonus_(r.qty,r.date):0;
     /* 세트에서 풀린 줄 — 관리메모에 어느 세트인지 남깁니다 (5+1 도 세트 단위) */
     const setN=r.setName||'', u=r.setOnly?'세트':'';
     const v={'상품고유코드':c?c[0]:'','판매상품명':c?c[1]:r.item,'수량':String((r.qty||0)+bonus||''),'배송방식':'택배',
@@ -7050,7 +7099,7 @@ async function sboOrderXlsx(chId,rows,opt){
       '발주 타입':sboTypeOf_(chId)||'','출고희망일':ship};
     aoa.push(SBO_ORDER_HEAD.map(function(h){ return v[h]==null?'':String(v[h]); }));
   });
-  const tag0=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId;
+  const tag0=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId;
   /* 표 복사 — 제목줄 없이 사방넷 발주등록 칸 순서 그대로 */
   if(opt.copy){
     const nc0=Object.keys(noCode), nz0=Object.keys(noZip);
@@ -7063,7 +7112,7 @@ async function sboOrderXlsx(chId,rows,opt){
   Object.keys(ws).forEach(function(k){ if(k[0]!=='!'&&ws[k]) ws[k].t='s'; });
   ws['!cols']=SBO_ORDER_HEAD.map(function(h){ return {wch:/주소|상품명/.test(h)?36:/메모/.test(h)?12:14}; });
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'발주등록');
-  const tag=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId;
+  const tag=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId;
   XLSX.writeFile(wb,'사방넷_발주등록_'+tag+'_'+ship.replace(/-/g,'')+'.xlsx');
   const warn=[];
   const nc=Object.keys(noCode), nz=Object.keys(noZip);
@@ -7641,6 +7690,111 @@ function sboTypeOf_(chId){
   if(chId==='influencer') return infCfg_().type;
   const C=(lib.sboType&&typeof lib.sboType==='object')?lib.sboType:{};
   return C[chId]||SBO_TYPE[chId]||'';
+}
+/* ---------- 레디영 샘플 (무상출고) (2026-11-30) ----------
+   레디영이 요청한 샘플(거래선 홍보용 등)을 내부샘플처럼 품목·수량을 골라 사방넷 발주 엑셀로 내보내고 기록합니다.
+   매출이 아니라 무상출고 — 발주 타입 「무상출고」, 관리메모1 「레디영 샘플」. 레디영 발주·명세서·이카운트엔 안 들어갑니다.
+   첫 건: 이대환 팀장(레디영 글로벌) 제주 신라면세점 뷰티랩 중국 거래선 샘플 11 SKU × 20 (본부장 승인 11/12).
+   lib.rySample = [{id, ono:'RYS날짜-n', date, by, why, recv, tel, addr, msg, items:[{item,qty}], at}] */
+function rySampleOf_(){ lib.rySample=Array.isArray(lib.rySample)?lib.rySample:[]; return lib.rySample; }
+const RY_SAMPLE_DEF={recv:'신라면세점',tel:'010-6201-9330',addr:'제주시 제원 4길 16 신라면세점 사옥 지하1층 토산창고',
+  msg:'박스 겉면: 토산창고 / 레디영 / 메라블 · 중국거래선 샘플용'};
+let rySampleDraft=null;
+function rySampleRows_(s){
+  return (s.items||[]).filter(function(x){ return (Number(x.qty)||0)>0; }).map(function(x){
+    return {store:s.recv,addr:s.addr,tel:s.tel,item:x.item,qty:Number(x.qty)||0,ono:s.ono,date:s.date,msg:s.msg||'',
+      memo1:'레디영 샘플 · '+(s.why||''),memo2:String(s.date||'').slice(5).replace('-','/')+' '+(s.by||'')+' 등록'};
+  });
+}
+function buildRySample_(){
+  const wrap=document.createElement('div');wrap.style.marginTop='18px';
+  const L=rySampleOf_();
+  const h=document.createElement('div');h.className='sec-h';
+  h.textContent='🎁 레디영 샘플 (무상출고)'+(L.length?' — 기록 '+L.length+'건':'');
+  wrap.appendChild(h);
+  const nt=document.createElement('div');nt.className='hint';nt.style.margin='-4px 0 10px';
+  nt.innerHTML='레디영이 요청한 샘플을 품목·수량을 골라 <b>사방넷 발주 엑셀(발주 타입 무상출고)</b>로 받고 기록합니다. 매출·명세서·이카운트엔 들어가지 않습니다.';
+  wrap.appendChild(nt);
+  /* 입력 */
+  const D=rySampleDraft=rySampleDraft||Object.assign({why:'',date:sboToday_(),by:'',qty:{}},RY_SAMPLE_DEF);
+  const fm=document.createElement('div');
+  fm.style.cssText='padding:12px;border:1px solid var(--line);border-radius:10px;background:#FBFAF7;margin-bottom:12px;';
+  const names=PRICE_LIST.map(function(r){ return r[1]; });
+  const grid=document.createElement('div');
+  grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px 14px;margin-bottom:10px;';
+  const tot=document.createElement('b');
+  const sumUp=function(){ const n=Object.keys(D.qty).reduce(function(a,k){ return a+(Number(D.qty[k])||0); },0);
+    const s=Object.keys(D.qty).filter(function(k){ return (Number(D.qty[k])||0)>0; }).length;
+    tot.textContent=s?s+'품목 · '+n+'개':'수량을 넣은 품목만 나갑니다'; };
+  names.forEach(function(n){
+    const row=document.createElement('label');row.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;';
+    const sp=document.createElement('span');sp.textContent=n;
+    const qi=document.createElement('input');qi.type='number';qi.min='0';qi.className='cell-input';
+    qi.style.cssText='width:64px;padding:3px 6px;text-align:right;';qi.value=D.qty[n]||'';
+    qi.addEventListener('input',function(){ D.qty[n]=Math.max(0,parseInt(qi.value,10)||0); sumUp(); });
+    row.append(sp,qi);grid.appendChild(row);
+  });
+  fm.appendChild(grid);
+  const inp=function(ph,k,w){ const i=document.createElement('input');i.className='cell-input';i.placeholder=ph;i.value=D[k]||'';
+    i.style.cssText='padding:6px 8px;width:'+w+'px;max-width:100%;';i.addEventListener('input',function(){ D[k]=i.value; });return i; };
+  const lab=function(t){ const s=document.createElement('span');s.className='hint';s.textContent=t;return s; };
+  const r2=document.createElement('div');r2.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;';
+  const dI=document.createElement('input');dI.type='date';dI.className='cell-input';dI.style.padding='5px 7px';dI.value=D.date;
+  dI.addEventListener('input',function(){ D.date=dI.value; });
+  r2.append(lab('용도'),inp('예: 이대환 팀장 · 뷰티랩 중국 거래선 샘플','why',300),lab('등록자'),inp('이름','by',80),lab('출고일'),dI);
+  const r3=document.createElement('div');r3.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;';
+  r3.append(lab('받는 곳'),inp('받는 분','recv',120),inp('연락처','tel',130),inp('주소','addr',380));
+  const r4=document.createElement('div');r4.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;';
+  const go=document.createElement('button');go.className='icon-btn';go.style.cssText='font-weight:800;padding:7px 14px;';go.textContent='📤 기록 + 사방넷 발주 엑셀';
+  r4.append(lab('배송메시지'),inp('박스 표기 등','msg',380),go,tot);
+  fm.append(r2,r3,r4);
+  sumUp();
+  go.addEventListener('click',async function(){
+    if(!canEdit()){ showToast('보기 전용입니다 — 로그인 후 등록할 수 있어요'); return; }
+    const items=names.filter(function(n){ return (Number(D.qty[n])||0)>0; }).map(function(n){ return {item:n,qty:Number(D.qty[n])}; });
+    if(!items.length){ showToast('수량을 넣어 주세요'); return; }
+    if(!String(D.why||'').trim()){ showToast('용도를 적어 주세요 (누가 왜 요청했는지)'); return; }
+    if(!String(D.recv||'').trim()||!String(D.addr||'').trim()){ showToast('받는 분과 주소를 넣어 주세요'); return; }
+    const day=D.date||sboToday_(), ymd=day.replace(/-/g,'').slice(2);
+    let k=1; while(rySampleOf_().some(function(o){ return o.ono==='RYS'+ymd+'-'+k; })) k++;
+    const rec={id:uid('rys'),ono:'RYS'+ymd+'-'+k,date:day,by:String(D.by||'').trim(),why:String(D.why).trim(),
+      recv:String(D.recv).trim(),tel:String(D.tel||'').trim(),addr:String(D.addr).trim(),msg:String(D.msg||'').trim(),
+      items:items,at:new Date().toISOString()};
+    const res=await sboOrderXlsx('rysample',rySampleRows_(rec));
+    if(!res) return;
+    rySampleOf_().unshift(rec); persistLib();
+    rySampleDraft=null; showToast('레디영 샘플 '+rec.ono+' 기록 · '+items.length+'품목 '+items.reduce(function(a,x){ return a+x.qty; },0)+'개'); ledgerRefresh();
+  });
+  wrap.appendChild(fm);
+  /* 지난 기록 */
+  if(L.length){
+    const t=document.createElement('table');t.className='led-table';
+    t.innerHTML='<thead><tr><th>출고일</th><th>주문번호</th><th>용도</th><th>품목</th><th style="text-align:right;">수량</th><th></th></tr></thead>';
+    const tb=document.createElement('tbody');
+    L.forEach(function(s){
+      const tr=document.createElement('tr');
+      const n=(s.items||[]).reduce(function(a,x){ return a+(Number(x.qty)||0); },0);
+      tr.innerHTML='<td style="white-space:nowrap;">'+settleEsc_(s.date)+'</td><td style="font-family:var(--mono);">'+settleEsc_(s.ono)+'</td>'+
+        '<td style="font-size:12.5px;">'+settleEsc_(s.why)+'<div style="color:var(--ink-mute);font-size:11.5px;">'+settleEsc_(s.recv+' · '+s.addr)+(s.by?' · '+settleEsc_(s.by):'')+'</div></td>'+
+        '<td style="font-size:12px;">'+(s.items||[]).map(function(x){ return settleEsc_(x.item)+' '+x.qty; }).join('<br>')+'</td>'+
+        '<td style="text-align:right;white-space:nowrap;"><b>'+n+'</b><div style="font-size:11px;color:var(--ink-mute);">'+(s.items||[]).length+'품목</div></td>';
+      const td=document.createElement('td');td.style.whiteSpace='nowrap';
+      const re=document.createElement('button');re.className='icon-btn';re.textContent='엑셀 다시';re.title='같은 내용으로 사방넷 발주 엑셀을 다시 받습니다';
+      re.addEventListener('click',function(){ sboOrderXlsx('rysample',rySampleRows_(s)); });
+      const dl=document.createElement('button');dl.className='del-btn';dl.textContent='✕';dl.title='기록 지우기(휴지통)';
+      dl.addEventListener('click',function(){
+        if(!canEdit()){ showToast('보기 전용입니다'); return; }
+        if(!confirm(s.ono+' 기록을 휴지통으로 옮길까요? (사방넷에 이미 올린 발주는 따로 취소해야 합니다)')) return;
+        const i=rySampleOf_().indexOf(s); if(i<0) return;
+        trashPush('rySample','레디영 샘플 '+s.ono,s.why||'',{},s);
+        rySampleOf_().splice(i,1); persistLib(); ledgerRefresh();
+      });
+      td.append(re,dl);tr.appendChild(td);tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    const bx=document.createElement('div');bx.style.cssText='overflow-x:auto;';bx.appendChild(t);wrap.appendChild(bx);
+  }
+  return wrap;
 }
 function kkoOrderModal(pid){
   const m=document.getElementById('docModal');
@@ -9253,6 +9407,13 @@ function shipOrderRows_(ch,storeName,showShipped){
         }
         out.push(row);
       });
+      /* 12월 구매 금액별 사은품 — 0원 줄로 붙여 사방넷 발주 · 출고 대조에 같이 갑니다 */
+      const gt=ch==='barofarm'?bfAmtGift_(d):null;
+      if(gt) gt.items.forEach(function(x){
+        out.push({date:d.date||'',store:d.branch||'미상',addr:m['배송지']||'',tel:telFix_(m['전화']),
+          item:x[0],qty:x[1],total:0,serial:d.serial||'',bfShip:String(d.shipDate||''),gift:'12월 '+gt.label,
+          memo1:'바로팜 12월 프로모션 · '+gt.label,memo2:'발주 '+(d.date||'')+' · 구매 '+fmt(Number(d.total)||0)+'원'});
+      });
     });
   });
   /* 바로팜 5+1 은 낱개와 세트 속 품목을 합쳐 셉니다 (2026-10-19 확정) — 한 주문 안의 같은 품목을 한 줄로 묶습니다.
@@ -9260,7 +9421,8 @@ function shipOrderRows_(ch,storeName,showShipped){
   if(ch==='barofarm'){
     const by={}, merged=[];
     out.forEach(function(r){
-      const k=r.serial+'|'+itemKey(itemLabel(r.item));
+      /* 사은품 줄은 같은 품목을 산 줄과 합치지 않습니다 — 합치면 5+1 이 사은품까지 셉니다 */
+      const k=r.serial+'|'+itemKey(itemLabel(r.item))+(r.gift?'|gift':'');
       const g=by[k];
       if(!g){ by[k]=Object.assign({},r,{parts:[[r.setName||'',r.qty]]}); merged.push(by[k]); return; }
       g.qty+=r.qty; g.total+=r.total; g.parts.push([r.setName||'',r.qty]);
@@ -9295,7 +9457,7 @@ function shipOrderRows_(ch,storeName,showShipped){
       const list=ql[shipQKey_(r.store,r.item)]; const base=r.qty||0;
       if(!list||!base) return;
       /* 바로팜 5+1 — 「주문 + 증정」 수량으로 먼저 맞춰 봅니다 */
-      const tries=(ch==='barofarm'&&bfBonus_(base,r.date))?[base+bfBonus_(base,r.date),base]:[base];
+      const tries=(ch==='barofarm'&&!r.gift&&bfBonus_(base,r.date))?[base+bfBonus_(base,r.date),base]:[base];
       let need=base;
       /* 주문일 이후 송장 → 모자라면 사흘 앞 것까지 (주문 시트 날짜가 하루 이틀 늦게 찍히기도 합니다) */
       const pick=function(from,nd){
@@ -9485,8 +9647,8 @@ function buildShipOrderList_(ch,storeName){
           '<td rowspan="'+g.items.length+'" style="white-space:nowrap;vertical-align:top;">'+(g.tel||'-')+'</td>';
       }
       /* 바로팜 5+1 — 사방넷으로 나갈 수량(주문 + 증정)을 같이 보여줍니다 */
-      const bn=isBf?bfBonus_(r.qty,r.date):0;
-      tr.innerHTML+='<td>'+(r.item||'-')+(r.mix?'<div style="font-size:11px;color:#3D6FB6;">🎁 '+r.mix+'</div>':(r.setName?'<div style="font-size:11px;color:#3D6FB6;">🎁 '+r.setName+' 구성</div>':''))+'</td>'+
+      const bn=(isBf&&!r.gift)?bfBonus_(r.qty,r.date):0;
+      tr.innerHTML+='<td>'+(r.item||'-')+(r.gift?'<div style="font-size:11px;color:#8A5300;font-weight:700;">🎁 '+r.gift+' (0원)</div>':'')+(r.mix?'<div style="font-size:11px;color:#3D6FB6;">🎁 '+r.mix+'</div>':(r.setName?'<div style="font-size:11px;color:#3D6FB6;">🎁 '+r.setName+' 구성</div>':''))+'</td>'+
         '<td style="text-align:right;white-space:nowrap;">'+(bn
           ?'<b style="color:#8A5300;">'+fmt(r.qty+bn)+'</b><div style="font-size:11px;color:#8A5300;">주문 '+fmt(r.qty)+' + 증정 '+bn+'</div>'
           :fmt(r.qty))+'</td>';
@@ -13987,6 +14149,11 @@ function trashRestore(entry){
       if(inf.files.some(x=>x.path===d.path))throw new Error('이미 복구되어 있습니다');
       inf.files.push(d);break;
     }
+    case 'rySample':{
+      const l=rySampleOf_();
+      if(l.some(x=>x.id===d.id))throw new Error('이미 복구되어 있습니다');
+      l.push(d);l.sort((a,b)=>String(b.date).localeCompare(String(a.date)));break;
+    }
     case 'chDoc':{
       const l=chDocsOf(c.id);
       if(l.some(x=>x.path===d.path))throw new Error('이미 복구되어 있습니다');
@@ -15972,7 +16139,7 @@ const EDIT_LOG_AUTO={rySheet:1,aqSheet:1,exSheet:1,sheetRef:1,bfFree:1,mallTrack
 const EDIT_LOG_KEY={orders:'주문',ledger:'거래명세서',taxDocs:'세금계산서',deposits:'입금',pharmInfo:'약국 정보',
   applicants:'자사몰 가입 신청',geo:'2km 지점',companies:'세트 저장소',trash:'휴지통',ecountDone:'이카운트 반영 표시',
   ecVendorReg:'이카운트 거래처 등록',payDueAdj:'입금 기한 조정',partners:'거래처',storeInfo:'사방넷 약국 정보',
-  orderDrop:'주문 제외',aquaPharms:'아쿠아메디 소속 약국',bfSettle:'바로팜 정산서',infShip:'체험단 발송',infOut:'체험단 출고',infSafe:'인플루언서 안전재고',sample:'내부샘플',
+  orderDrop:'주문 제외',aquaPharms:'아쿠아메디 소속 약국',bfSettle:'바로팜 정산서',infShip:'체험단 발송',infOut:'체험단 출고',infSafe:'인플루언서 안전재고',sample:'내부샘플',rySample:'레디영 샘플',storeHold:'받을지 확인할 약국',holdOk:'받기로 한 주문',mallCancel:'자사몰 받지 않은 주문',
   bfInvDone:'바로팜 송장',itemAlias:'품목 별칭',storeAlias:'약국 별칭',storeMerged:'약국 합치기',rdAlias:'수취인 이어두기',
   purchaseDocs:'발주서',chDocs:'서류 보관함',annualDone:'연간 입점비',aqFree:'테스터 수량',mallContract:'자사몰 계약',ecCfg:'이카운트 설정',ryVerifyOk:'대조 확인',
   rySheet:'레디영 시트',aqSheet:'아쿠아메디 시트',sheetRef:'통합시트 참고값',bfFree:'바로팜 5+1 증정',exSheet:'영세 거래처 시트',mallTrack:'자사몰 송장',entryShipped:'출고 대조',ryVerify:'발주 대조',
