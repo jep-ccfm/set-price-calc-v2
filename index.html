@@ -10932,13 +10932,14 @@ function infStatus_(p){
 /* ---------- 지점 안전재고 (2026-11-03) ----------
    레디영이 11/2 단톡에서 정한 방식 — 지점마다 인플루언서 제공품을 미리 쌓아 두고(세트별 안전재고),
    매주 화요일 실물 재고를 확인해 3개 이하면 더 보내 달라고 합니다. 박스 겉면에 「인플루언서 제공품」 표기 요청.
-   예약이 주로 잡히는 명동·홍대·성수만, 세트(포어시그널 3종 / 루비알엔 2종)마다 목표 3세트(사용자 결정).
+   예약이 주로 잡히는 명동·홍대·성수(+12/1 부산)만, 세트(포어시그널 3종 / 루비알엔 2종)마다 목표 3세트(사용자 결정).
    lib.infSafe = {target:{지점:{A,B}}, stock:{지점:{A,B}}, chk:{지점:'실사 날짜'}}
    매장 보유는 보낼 때 더하고, 레디영이 알려 준 실사 수량을 넣으면 그 값으로 바꿉니다.
    보낼 수량 = 목표 − 매장 보유 (손으로 고칠 수 있음). 체험단 1인 1세트 출고와 같은 주문번호로 묶어 한 번에 나갑니다. */
 const INF_SETS=[{k:'A',label:'포어시그널 3종',items:['포어시그널 딥 멜팅 폼클렌저','포어시그널 타이트락셀 앰플','포어시그널 셀텐자 크림']},
   {k:'B',label:'루비알엔 2종',items:['루비알엔 앰플 클렌저','루비알엔 피코샷 크림']}];
-const INF_SAFE_STORES=['명동점','홍대점','성수점'];
+/* 부산점 추가 (2026-12-01 사용자 요청 — 부산 대만인 타깃 체험단) */
+const INF_SAFE_STORES=['명동점','홍대점','성수점','부산점'];
 const INF_SAFE_DEF=3;
 function infSafe_(){ lib.infSafe=lib.infSafe||{}; const s=lib.infSafe; s.target=s.target||{}; s.stock=s.stock||{}; s.chk=s.chk||{}; return s; }
 function infSafeTarget_(st,k){ const t=(infSafe_().target[st]||{})[k]; return t==null?INF_SAFE_DEF:Number(t)||0; }
