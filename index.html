@@ -1942,6 +1942,7 @@ function renderCompany(k){
 
     /* 지점별 취급 품목은 쓰던 대로 맨 위에 둡니다 (사용자 요청 2026-09-18) */
     box.appendChild(buildBranchStock());
+    box.appendChild(buildRyPromoSets_());
     const g1=groupBox(1,'📦 발주 받고 내보내기',
       (shipN?'<span style="color:var(--accent);">출고할 '+shipN+'줄</span>':'<span style="color:var(--good);">출고할 것 없음</span>')+
       ' · 처리할 발주 '+todoN+'건',
@@ -6004,6 +6005,7 @@ function knownItemNames(){
   const a=(typeof PRICE_LIST!=='undefined'?PRICE_LIST.map(r=>r[1]):[]);
   /* 끊은 품목도 넣습니다 — 과거 발주를 「모르는 품목」으로 두면 대조가 틀립니다 */
   return a.concat(extraItems().map(x=>x.name))
+          .concat(typeof RY_PROMO_SETS!=='undefined'?RY_PROMO_SETS.map(x=>x.name):[])
           .concat(typeof ITEM_DROPPED!=='undefined'?ITEM_DROPPED:[])
           .concat(typeof ITEM_DROPPED_BY!=='undefined'?[].concat.apply([],Object.values(ITEM_DROPPED_BY)):[]);
 }
@@ -6023,6 +6025,8 @@ function matchItem(name){
   const k=itemKey(name);
   if(!k) return {name:name,how:'빈 이름'};
   /* 「메라블 포어시그널 SET」을 「포어시그널 ○○」 한 품목으로 읽으면 안 됩니다 — 세트는 그대로 둡니다 */
+  /* 레디영 기획세트는 「루비알엔 … 세트」라 아래 바로팜 세트 규칙에 먼저 걸립니다 — 그 전에 봅니다 */
+  if(typeof RY_PROMO_SETS!=='undefined'){ const ps=ryPromoSetOf_(name); if(ps) return {name:ps.name,how:'별칭'}; }
   if(typeof BF_SETS!=='undefined'&&bfSetOf_(name)) return null;
   const al=aliasOf(name);
   if(al) return {name:al,how:'별칭'};          /* 상대 표기 → 우리 이름 */
@@ -6606,6 +6610,8 @@ const SBO_CODES=[
   ['M202KR','유쎄라블 타이트닝샷 600 아이크림 15ml'],['M205KR','유쎄라블 2X 볼륨필인 앰플 55ml'],
   ['M206KR','유쎄라블 실프팅 4D 크림 55ml'],['M207KR','유쎄라블 올페이스 텐션 마스크팩 30ml'],
   ['M208KR','유쎄라블 앰플 겔 마스크 35g'],['M209KR','유쎄라블 2X 볼륨필인 앰플 11ml'],
+  /* 900 아이크림 미니어처 5ml — 사방넷 M210KR (2026-12-02 사용자 확인 · 12/2 내부샘플 360개 출고 기록과 일치) */
+  ['M210KR','유쎄라블 리프팅샷 900 아이크림 5ml'],
   ['M300KR','비타터닝 나노샷 앰플 30ml'],['M301KR','비타터닝 액티브 캡슐 크림 30ml'],['M302KR','비타터닝 UV쉴드 선크림 30ml'],
   ['M401KR','메라블 클리어 클렌징 패드(15매입)']
 ];
@@ -6619,6 +6625,8 @@ function sboCodeMap_(so){
   const m={};
   /* 용량만 다른 미니(클렌저 33ml·볼륨필인 11ml)는 이름이 같아집니다 — 먼저 적힌 본품을 씁니다 */
   SBO_CODES.forEach(function(x){ const k=itemKey(sboItem_(x[1]).name); if(!m[k]) m[k]=[x[0],x[1]]; });
+  /* 레디영 기획세트 — 품목코드는 에자일과 협의 후 기획세트 칸에 넣습니다 (정해지기 전엔 코드 없음 경고) */
+  try{ RY_PROMO_SETS.forEach(function(ps){ const c=ryPromoCfg_(ps.k).code; if(c) m[itemKey(ps.name)]=[c,ps.name]; }); }catch(e){}
   /* 표에 없는 품목만 출고 기록의 상품코드로 채웁니다 */
   ((so&&so.rows)||[]).forEach(function(r){ if(r.ic&&r.i&&!m[itemKey(r.i)]) m[itemKey(r.i)]=[r.ic,r.i]; });
   return m;
@@ -7694,6 +7702,131 @@ function sboTypeOf_(chId){
   if(chId==='influencer') return infCfg_().type;
   const C=(lib.sboType&&typeof lib.sboType==='object')?lib.sboType:{};
   return C[chId]||SBO_TYPE[chId]||'';
+}
+/* ---------- 레디영 기획세트 (한정 수량) (2026-12-02) ----------
+   레디영 전용 기획세트 2종 — 강소정 MD 11/25 시안 컨펌 · 본부장 11/26 발주 지시 · 12/7 전 지점 출고 → 12/11 공식 판매.
+   부품은 12/1 내부샘플 주문(SMP261201-2)으로 사무실에 들어와 세트별 360개를 조립합니다 → 한정 수량 = 360.
+   발주(레디영 발주 메일) · 출고(사방넷 「약국 공급」)를 세트별로 모아 남은 수량을 보여 줍니다.
+   품목코드는 에자일과 물류 표기 협의 중 — 정해지면 화면의 「품목코드」 칸에 넣으면 사방넷 발주 엑셀에 들어갑니다.
+   lib.rySetCfg = {키:{code, limit}} */
+const RY_PROMO_SETS=[
+  {k:'ruby',name:'루비알엔 기획세트',barcode:'8809968500339',price:87000,supply:43450,limit:360,
+   re:/루비\s*알엔.*기획|기획.*루비\s*알엔/,
+   comps:['루비알엔 앰플 클렌저 150ml 1','루비알엔 토닝샷 앰플 55ml 1','루비알엔 피코샷 크림 55ml 1','[증정] 루비알엔 앰플 겔 마스크 3매'],
+   pack:'지퍼백 + 띠지(4도) · 증정 스티커 · 세트 바코드 · READY YOUNG ONLY'},
+  {k:'eye',name:'유쎄라블 아이크림 기획세트',barcode:'8809968500346',price:72000,supply:33000,limit:360,
+   re:/아이\s*크림.*기획|기획.*아이\s*크림/,
+   comps:['유쎄라블 타이트닝샷 600 아이크림 15ml 1','유쎄라블 리프팅샷 900 아이크림 15ml 1','[증정] 리프팅샷 900 아이크림 미니어처 5ml 1','[증정] 유쎄라블 올페이스 텐션 마스크팩 2매'],
+   pack:'레디영 PP박스 · 증정 스티커 · 세트 바코드 · READY YOUNG ONLY'}
+];
+function ryPromoSetOf_(name){
+  const t=String(name||'').replace(/\s+/g,' ');
+  return RY_PROMO_SETS.filter(function(ps){ return ps.re.test(t)||itemKey(t)===itemKey(ps.name); })[0]||null;
+}
+function ryPromoCfg_(k){
+  const all=(lib&&lib.rySetCfg&&typeof lib.rySetCfg==='object')?lib.rySetCfg:{};
+  const ps=RY_PROMO_SETS.filter(function(x){ return x.k===k; })[0]||{};
+  const c=all[k]||{};
+  return {code:String(c.code||''),limit:(c.limit==null||c.limit==='')?(ps.limit||0):(Number(c.limit)||0)};
+}
+/* 세트별 발주·출고 — 지점마다 */
+function ryPromoUse_(so){
+  const out={};
+  RY_PROMO_SETS.forEach(function(ps){ out[ps.k]={ord:0,ship:0,stores:{}}; });
+  let sup={}; try{ sup=supersededOrders(ordersOf('ready')||[]); }catch(e){}
+  (ordersOf('ready')||[]).forEach(function(o){
+    if(o.src!=='발주메일'||sup[o.id]) return;
+    (o.items||[]).forEach(function(it){
+      const ps=ryPromoSetOf_(it.name); if(!ps) return;
+      const q=Number(it.qty)||0, st=orderStore_(o)||'미상', u=out[ps.k];
+      u.ord+=q; const g=u.stores[st]=u.stores[st]||{ord:0,ship:0,first:''};
+      g.ord+=q; if(!g.first||String(o.date)<g.first) g.first=String(o.date||'');
+    });
+  });
+  ((so&&so.rows)||[]).forEach(function(r){
+    if(r.m!=='약국 공급') return;
+    const ps=RY_PROMO_SETS.filter(function(x){ const c=ryPromoCfg_(x.k).code; return (c&&r.ic===c)||ryPromoSetOf_(r.i)===x; })[0];
+    if(!ps) return;
+    const q=Number(r.q)||0, u=out[ps.k];
+    u.ship+=q;
+    /* 출고 받는 분(「명동레디영」)을 발주 지점 이름에 맞춥니다 */
+    const key=Object.keys(u.stores).filter(function(s){ return ryStoreKey(s)===ryStoreKey(r.r); })[0]||String(r.r||'미상');
+    const g=u.stores[key]=u.stores[key]||{ord:0,ship:0,first:''}; g.ship+=q;
+  });
+  return out;
+}
+let ryPromoSo=null;
+function buildRyPromoSets_(){
+  const wrap=document.createElement('div');
+  const U=ryPromoUse_(ryPromoSo);
+  if(!ryPromoSo){ sboLoad().then(function(so){ ryPromoSo=so; if(currentView==='ch_ready') refreshCurrentView(); }).catch(function(){}); }
+  const colOf=function(left){ return left<=0?'#C62828':left<=30?'var(--warn)':'var(--good)'; };
+  const right=RY_PROMO_SETS.map(function(ps){
+    const left=ryPromoCfg_(ps.k).limit-U[ps.k].ord;
+    return ps.name.replace(/ 기획세트$/,'')+' 남은 <span style="color:'+colOf(left)+';">'+fmt(left)+'</span>';
+  }).join(' · ');
+  const fp=foldPanel('🎁 레디영 기획세트 (한정 수량)',right,'setPriceCalc:ryPromoOpen',true);
+  const nt=document.createElement('div');nt.className='hint';nt.style.marginBottom='10px';
+  nt.innerHTML='레디영 전용 · <b>12/7 전 지점 출고 → 12/11 공식 판매</b>. 부품은 12/1 내부샘플(SMP261201-2)로 들어와 세트별 <b>360개</b>를 조립합니다.<br>'+
+    '<b>남은 수량 = 한정 수량 − 레디영 발주 누적</b> (출고는 사방넷 「약국 공급」 기록). 품목코드는 에자일과 협의 중 — 정해지면 칸에 넣어 주세요.';
+  fp.body.appendChild(nt);
+  const grid=document.createElement('div');
+  grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;';
+  RY_PROMO_SETS.forEach(function(ps){
+    const c=ryPromoCfg_(ps.k), u=U[ps.k], left=c.limit-u.ord, pct=c.limit?Math.max(0,Math.min(100,Math.round(u.ord/c.limit*100))):0;
+    const col=colOf(left);
+    const card=document.createElement('div');
+    card.style.cssText='border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#FBFAF7;min-width:0;';
+    card.innerHTML='<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;">'+
+        '<b style="font-size:14px;">'+settleEsc_(ps.name)+'</b><span style="font-size:12px;color:var(--ink-mute);">판매가 '+fmt(ps.price)+' · 공급가 '+fmt(ps.supply)+' (VAT 포함)</span></div>'+
+      '<div style="display:flex;gap:18px;margin:10px 0 6px;flex-wrap:wrap;font-size:12.5px;">'+
+        '<div>한정<br><b style="font-size:18px;">'+fmt(c.limit)+'</b></div>'+
+        '<div>발주 누적<br><b style="font-size:18px;">'+fmt(u.ord)+'</b></div>'+
+        '<div>출고 누적<br><b style="font-size:18px;">'+fmt(u.ship)+'</b></div>'+
+        '<div>남은 수량<br><b style="font-size:18px;color:'+col+';">'+fmt(left)+'</b>'+
+          (left<0?'<div style="color:#C62828;font-weight:800;">⚠ 한정 수량 초과 발주</div>':left===0?'<div style="color:#C62828;font-weight:700;">소진</div>':left<=30?'<div style="color:var(--warn);font-weight:700;">1카톤(30) 이하</div>':'')+'</div>'+
+      '</div>'+
+      '<div style="height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-bottom:10px;"><div style="height:100%;width:'+pct+'%;background:'+col+';"></div></div>'+
+      '<div style="font-size:12px;line-height:1.7;color:var(--ink-soft);">'+ps.comps.map(settleEsc_).join('<br>')+'</div>'+
+      '<div style="font-size:11.5px;color:var(--ink-mute);margin-top:6px;">바코드 <span style="font-family:var(--mono);">'+ps.barcode+'</span> · '+settleEsc_(ps.pack)+'</div>';
+    /* 설정 — 품목코드 · 한정 수량 */
+    const cf=document.createElement('div');cf.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;';
+    const mk=function(lbl,val,ph,w,onSave){
+      const sp=document.createElement('span');sp.className='hint';sp.textContent=lbl;
+      const i=document.createElement('input');i.className='cell-input';i.value=val;i.placeholder=ph;i.style.cssText='width:'+w+'px;padding:4px 7px;';
+      i.addEventListener('change',function(){
+        if(!canEdit()){ showToast('보기 전용입니다'); i.value=val; return; }
+        lib.rySetCfg=(lib.rySetCfg&&typeof lib.rySetCfg==='object')?lib.rySetCfg:{};
+        lib.rySetCfg[ps.k]=Object.assign({},lib.rySetCfg[ps.k]||{}); onSave(i.value.trim());
+        persistLib(); refreshCurrentView(); showToast(ps.name+' '+lbl+' 저장');
+      });
+      cf.append(sp,i);
+    };
+    mk('품목코드',c.code,'에자일 협의 후',110,function(v){ lib.rySetCfg[ps.k].code=v; });
+    mk('한정 수량',String(c.limit),'360',70,function(v){ lib.rySetCfg[ps.k].limit=v===''?null:Math.max(0,parseInt(v,10)||0); });
+    if(!c.code){ const w=document.createElement('span');w.style.cssText='font-size:11.5px;color:var(--warn);';w.textContent='코드 미정 — 사방넷 엑셀엔 코드 없음으로 나갑니다';cf.appendChild(w); }
+    card.appendChild(cf);
+    /* 지점별 */
+    const sts=Object.keys(u.stores).sort(function(a,b){ return a.localeCompare(b,'ko'); });
+    if(sts.length){
+      const t=document.createElement('table');t.className='led-table';t.style.marginTop='10px';
+      t.innerHTML='<thead><tr><th>지점</th><th style="text-align:right;">발주</th><th style="text-align:right;">출고</th><th>첫 발주</th></tr></thead>';
+      const tb=document.createElement('tbody');
+      sts.forEach(function(s){ const g=u.stores[s]; const tr=document.createElement('tr');
+        tr.innerHTML='<td>'+settleEsc_(s)+'</td><td style="text-align:right;">'+fmt(g.ord)+'</td><td style="text-align:right;">'+(g.ship?fmt(g.ship):'<span style="color:var(--ink-mute);">-</span>')+'</td><td style="font-size:12px;">'+settleEsc_(g.first||'')+'</td>';
+        tb.appendChild(tr); });
+      t.appendChild(tb);
+      const bx=document.createElement('div');bx.style.cssText='overflow-x:auto;';bx.appendChild(t);card.appendChild(bx);
+    } else {
+      const e=document.createElement('div');e.className='hint';e.style.marginTop='8px';
+      e.textContent='아직 레디영 발주가 없습니다 — 발주 메일에 「'+ps.name+'」이 들어오면 지점별로 잡힙니다.';
+      card.appendChild(e);
+    }
+    grid.appendChild(card);
+  });
+  fp.body.appendChild(grid);
+  wrap.appendChild(fp.panel);
+  return wrap;
 }
 /* ---------- 레디영 샘플 (무상출고) (2026-11-30) ----------
    레디영이 요청한 샘플(거래선 홍보용 등)을 내부샘플처럼 품목·수량을 골라 사방넷 발주 엑셀로 내보내고 기록합니다.
@@ -11257,7 +11390,7 @@ function sample_(){ lib.sample=lib.sample||{}; const s=lib.sample; s.items=s.ite
 /* 샘플 품목 — 판매 품목표에 소용량·매입 구분을 더했습니다 (2026-11-09 사용자 요청).
    base = 판매 품목명, spec = 사방넷 상품을 고를 용량 (루비알엔 클렌저 33ml = M004KR · 볼륨필인 11ml = M209KR).
    클렌징 패드는 3매입 = M402KR 「(3매입)(증정)」 · 15매입 = M401KR (사방넷 ERP 통일 마스터SKU, 2026-11-09 사용자 확인).
-   900 아이크림 5ml 은 마스터에 코드가 없어 엑셀 코드 칸이 비어 나갑니다 — 사방넷에서 골라 주세요. */
+   900 아이크림 5ml = M210KR (2026-12-02 사용자 확인 — 마스터 파일엔 없었고 사방넷에 등록돼 있음). */
 const SAMPLE_ITEMS=(function(){
   const out=[];
   PRICE_LIST.forEach(function(p){
@@ -16144,7 +16277,7 @@ const EDIT_LOG_AUTO={rySheet:1,aqSheet:1,exSheet:1,sheetRef:1,bfFree:1,mallTrack
 const EDIT_LOG_KEY={orders:'주문',ledger:'거래명세서',taxDocs:'세금계산서',deposits:'입금',pharmInfo:'약국 정보',
   applicants:'자사몰 가입 신청',geo:'2km 지점',companies:'세트 저장소',trash:'휴지통',ecountDone:'이카운트 반영 표시',
   ecVendorReg:'이카운트 거래처 등록',payDueAdj:'입금 기한 조정',partners:'거래처',storeInfo:'사방넷 약국 정보',
-  orderDrop:'주문 제외',aquaPharms:'아쿠아메디 소속 약국',bfSettle:'바로팜 정산서',infShip:'체험단 발송',infOut:'체험단 출고',infSafe:'인플루언서 안전재고',sample:'내부샘플',rySample:'레디영 샘플',storeHold:'받을지 확인할 약국',holdOk:'받기로 한 주문',mallCancel:'자사몰 받지 않은 주문',
+  orderDrop:'주문 제외',aquaPharms:'아쿠아메디 소속 약국',bfSettle:'바로팜 정산서',infShip:'체험단 발송',infOut:'체험단 출고',infSafe:'인플루언서 안전재고',sample:'내부샘플',rySample:'레디영 샘플',rySetCfg:'레디영 기획세트 설정',storeHold:'받을지 확인할 약국',holdOk:'받기로 한 주문',mallCancel:'자사몰 받지 않은 주문',
   bfInvDone:'바로팜 송장',itemAlias:'품목 별칭',storeAlias:'약국 별칭',storeMerged:'약국 합치기',rdAlias:'수취인 이어두기',
   purchaseDocs:'발주서',chDocs:'서류 보관함',annualDone:'연간 입점비',aqFree:'테스터 수량',mallContract:'자사몰 계약',ecCfg:'이카운트 설정',ryVerifyOk:'대조 확인',
   rySheet:'레디영 시트',aqSheet:'아쿠아메디 시트',sheetRef:'통합시트 참고값',bfFree:'바로팜 5+1 증정',exSheet:'영세 거래처 시트',mallTrack:'자사몰 송장',entryShipped:'출고 대조',ryVerify:'발주 대조',
