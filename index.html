@@ -3011,6 +3011,8 @@ function ordersHandedOff(list,pid){
   if(!list.some(o=>o.src==='발주메일')) return out;
   /* 배송요청시트에서 만든 발주는 그 자체가 시트에 있는 것이니 목록에서 내립니다 */
   list.forEach(o=>{ if(o.src==='배송요청시트') out[o.id]=1; });
+  /* 기획세트 본사 일괄 발주 — 출고는 초도 계획·리오더로 따로 나가니 처리할 발주가 아닙니다 */
+  list.forEach(o=>{ if(o.src===RY_PROMO_BULK_SRC) out[o.id]=1; });
   /* 발주 메일 건은 대조가 정한 상태만 믿습니다.
      예전에는 지점·날짜(±1일)·수량으로 어림잡았는데, 9/17 배송요청분과
      9/18 재발주분이 수량이 같아 짝지어져 멀쩡한 발주가 사라졌습니다.
@@ -3816,6 +3818,7 @@ function branchStockLive(){
     return (mailDays[st]||[]).some(function(x){ return Math.abs(x-t)<=3*86400000; });
   };
   (ordersOf('ready')||[]).forEach(function(o){
+    if(o.src===RY_PROMO_BULK_SRC) return;   /* 기획세트 본사 일괄 발주 — 지점 취급 품목이 아닙니다 */
     const st=ryStoreKey(orderStore_(o));
     if(!st||st==='(미상)'||!isRyStore(st)) return;
     if(o.src!=='발주메일'&&nearMail(st,o.date)) return;
@@ -6253,6 +6256,9 @@ async function importRyOrders(logEl,onDone){
   let added=0, dup=0;
   const lines=[];
   let blocked=0;
+  /* 예전 코드가 「발주메일」로 담은 기획세트 본사 발주를 바로잡습니다 */
+  let fixed=0;
+  list.forEach(function(o){ if(o.src==='발주메일'&&ryPromoBulkLike_(o)){ o.src=RY_PROMO_BULK_SRC; fixed++; } });
   seq.forEach(k=>{
     const d=byMail[k];
     /* 이미 등록한 발주는 건너뜁니다 (메일ID 기준) */
@@ -6265,11 +6271,12 @@ async function importRyOrders(logEl,onDone){
       store:d.store, storeKey:ryStoreKey(d.store),
       items:d.items.map(i=>({name:i.name,qty:i.qty,unit:i.unit,supply:i.supply})),
       total:tot, addr:d.addr, recv:d.to, tel:d.toTel, mgr:d.mgr,
-      mailId:d.mailId, src:'발주메일', isNew:true});
+      mailId:d.mailId, src:ryPromoBulkLike_(d)?RY_PROMO_BULK_SRC:'발주메일', isNew:true});
     lines.push('✅ '+d.date+' '+d.store+' — 품목 '+d.items.length+'종 · '+fmt(tot)+'원');
     added++;
   });
 
+  if(fixed&&!added) persistLib();
   if(added){
     list.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
     persistLib();
@@ -6283,6 +6290,7 @@ async function importRyOrders(logEl,onDone){
     const newSites={}, newItems={};
     seq.forEach(k=>{
       const d=byMail[k];
+      if(ryPromoBulkLike_(d)) return;   /* 본사 기획세트 일괄 발주 — 지점이 아닙니다 */
       const key=ryStoreKey(d.store);
       if(key&&key!=='(미상)'&&isRyStore(d.store)&&!findSite(key)&&!newSites[key])
         newSites[key]={name:key,addr:d.addr||'',store:d.store};
@@ -7756,6 +7764,19 @@ function ryPromoCfg_(k){
   const c=all[k]||{};
   return {code:String(c.code||''),limit:(c.limit==null||c.limit==='')?(ps.limit||0):(Number(c.limit)||0)};
 }
+/* 본사 일괄 발주 (2026-12-04 레디영 SCM 윤현모 카톡 합의 · 유저 동의 17:38)
+   · 레디영 본사가 기획세트 720개(세트별 360) 발주서 한 장 → 이게 매출입니다. 발주일(12/4) = 12월 매출,
+     대금은 따로 안 받고 「익월 메라블 정산 금액에 합산」해 한 번에 입금 → 레디영 월 정산(rySheet)에 들어갑니다.
+   · 매장 출고(초도 · 지점별 5개 단위 리오더)는 대금이 아닙니다 — 리오더 발주 메일도 출고 요청·확인용일 뿐.
+   이 발주는 지점 발주가 아니라 출처를 따로 둡니다 — 「발주메일」만 보는 출고 목록·발주 대조·지점 집계가 건너뜁니다. */
+const RY_PROMO_BULK_SRC='기획세트 본사';
+function ryPromoBulkLike_(o){
+  const its=(o&&o.items)||[];
+  return /본사/.test(String(o&&o.store||''))&&its.length>0&&its.every(function(i){ return !!ryPromoSetOf_(i.name); });
+}
+function ryPromoBulkOrders_(){
+  return (ordersOf('ready')||[]).filter(function(o){ return o.src===RY_PROMO_BULK_SRC||(o.src==='발주메일'&&ryPromoBulkLike_(o)); });
+}
 /* 사방넷 출고 줄이 기획세트인지 — 상품코드(M500KR·M501KR) 또는 품목명 */
 function ryPromoShipOf_(r){
   return RY_PROMO_SETS.filter(function(x){ const c=ryPromoCfg_(x.k).code; return (c&&r.ic===c)||ryPromoSetOf_(r.i)===x; })[0]||null;
@@ -7775,8 +7796,13 @@ function ryPromoUse_(so){
   });
   let sup={}; try{ sup=supersededOrders(ordersOf('ready')||[]); }catch(e){}
   /* ② 리오더 — 레디영 출고 요청 발주서(발주 메일) */
+  /* ⓪ 본사 일괄 발주 (720 = 매출) */
+  ryPromoBulkOrders_().forEach(function(o){
+    (o.items||[]).forEach(function(it){ const ps=ryPromoSetOf_(it.name); if(!ps) return;
+      const u=out[ps.k]; u.bulk=(u.bulk||0)+(Number(it.qty)||0); if(!u.bulkDate||String(o.date)<u.bulkDate) u.bulkDate=String(o.date||''); });
+  });
   (ordersOf('ready')||[]).forEach(function(o){
-    if(o.src!=='발주메일'||sup[o.id]) return;
+    if(o.src!=='발주메일'||sup[o.id]||ryPromoBulkLike_(o)) return;
     (o.items||[]).forEach(function(it){
       const ps=ryPromoSetOf_(it.name); if(!ps) return;
       const q=Number(it.qty)||0, u=out[ps.k];
@@ -7812,8 +7838,8 @@ function buildRyPromoSets_(){
   }).join(' · ');
   const fp=foldPanel('🎁 레디영 기획세트 (한정 수량)',right,'setPriceCalc:ryPromoOpen',true);
   const nt=document.createElement('div');nt.className='hint';nt.style.marginBottom='10px';
-  nt.innerHTML='레디영 전용 · 세트별 <b>360개, 총 720개 일괄 사입</b> (12/4 레디영 확인). 초도 출고는 10개 매장 — <b>루비알엔 12/7 · 아이크림 12/15</b>, 남는 물량은 에자일 보관.<br>'+
-    '리오더 = 레디영 출고 요청 발주서(발주 메일) → 추가 결제 없이 당일 출고 · 지점별 최소 5세트. 360개 소진 후엔 신규 발주·결제.<br>'+
+  nt.innerHTML='레디영 전용 · 세트별 <b>360개, 총 720개</b>를 <b>레디영 본사 발주서 한 장(12/4)</b>으로 사입 — 발주일 기준 <b>12월 매출</b>, 대금은 <b>익월 메라블 정산 금액에 합산</b>해 한 번에 입금 (12/4 레디영 SCM 합의).<br>'+
+    '초도 출고는 10개 매장 — <b>루비알엔 12/7 · 아이크림 12/15</b>, 남는 물량은 에자일 보관. 리오더 = 지점별 5개 단위 출고 요청 발주서(발주 메일) → <b>대금 아님</b>, 출고 요청·확인용. 360개 소진 후엔 신규 발주·결제.<br>'+
     '<b>남은 수량 = 한정 − (초도 계획 + 리오더 발주, 이미 더 나갔으면 출고)</b>. 출고 후 지점별 송장번호를 레디영에 공유하세요.';
   fp.body.appendChild(nt);
   const grid=document.createElement('div');
@@ -7827,6 +7853,7 @@ function buildRyPromoSets_(){
         '<b style="font-size:14px;">'+settleEsc_(ps.name)+'</b><span style="font-size:12px;color:var(--ink-mute);">판매가 '+fmt(ps.price)+' · 공급가 '+fmt(ps.supply)+' (VAT 포함)</span></div>'+
       '<div style="display:flex;gap:18px;margin:10px 0 6px;flex-wrap:wrap;font-size:12.5px;">'+
         '<div>한정<br><b style="font-size:18px;">'+fmt(c.limit)+'</b></div>'+
+        '<div>본사 발주<br><b style="font-size:18px;">'+(u.bulk?fmt(u.bulk):'-')+'</b>'+(u.bulkDate?'<div style="font-size:11.5px;color:var(--ink-mute);">'+u.bulkDate.slice(5).replace('-','/')+' · 매출</div>':'')+'</div>'+
         '<div>초도 계획<br><b style="font-size:18px;">'+fmt(u.plan)+'</b>'+(ps.first?'<div style="font-size:11.5px;color:var(--ink-mute);">'+ps.first.date.slice(5).replace('-','/')+' 출고</div>':'')+'</div>'+
         '<div>리오더 발주<br><b style="font-size:18px;">'+fmt(u.ord)+'</b></div>'+
         '<div>출고 누적<br><b style="font-size:18px;">'+fmt(u.ship)+'</b></div>'+
@@ -8366,9 +8393,9 @@ async function ecLines_(ch,mk){
       if(r.m!=='약국 공급'||!r.v) return;
       const d=String(r.fin||r.d||''); if(d.slice(0,7)!==mk||d<EC_CUTOVER) return;
       const memo=String(r.b||'')+' '+String(r.msg||'');
-      /* 레디영 기획세트 — 720개를 사입 기준으로 한 번에 매출·계산서 (선결제, 유저 결정 2026-12-04).
-         매장 출고(초도·리오더)는 나눠 나갈 뿐이라 지점별 매출로 또 잡으면 두 번 들어갑니다 */
-      if(ryPromoShipOf_(r)){ skipped.push(r.r+' '+r.i+' ×'+r.q+' (기획세트 — 720 사입분 출고, 매출은 사입 때 한 번)'); return; }
+      /* 레디영 기획세트 — 매출은 본사 발주서(720개) 한 번 (아래). 매장 출고(초도·리오더)는 대금이 아니라
+         지점별 매출로 또 잡으면 두 번 들어갑니다 (12/4 레디영 SCM 합의) */
+      if(ryPromoShipOf_(r)){ skipped.push(r.r+' '+r.i+' ×'+r.q+' (기획세트 출고 — 매출은 본사 발주 때 한 번)'); return; }
       /* 협찬 — 10/12 제주애월 「박한별 협찬 관련 퀵 배송」 2개가 매출로 잡혔습니다 */
       const free=/테스터|디피|샘플|인플루언서|체험단|무상|협찬/.test(memo), paid=/공급|발주|판매/.test(memo);
       if(free&&!paid){ skipped.push(r.r+' '+r.i+' ×'+r.q+' (무상: '+memo.trim()+')'); return; }
@@ -8378,6 +8405,18 @@ async function ecLines_(ch,mk){
       push({key:'ry|'+r.k,date:d,vcode:v?v.code:'',vname:v?v.name:r.r,ono:r.no||'',item:r.i,qty:r.q||0,
         unit:it?it.unit:0,supply:supply,vat:total-supply,memo:'사방넷 송장 '+r.v,inv:String(r.v),recv:r.r,plain:it?it.name:'',
         warn:(free?'무상·유상 섞임 — 수량 확인':'')+(price?'':(free?' · ':'')+'단가 없음')});
+    });
+    /* 기획세트 본사 일괄 발주 — 발주일 = 매출일, 단가는 발주서 그대로 (VAT 포함 공급가).
+       대금은 익월 메라블 정산 금액에 합산 → 레디영 월 정산(rySheet · 미수금)에 같이 들어갑니다 */
+    ryPromoBulkOrders_().forEach(function(o){
+      const d=String(o.date||''); if(d.slice(0,7)!==mk||d<EC_CUTOVER) return;
+      const v=ecVendorRY_(M,o.store)||ecVendorRY_(M,'본사');
+      (o.items||[]).forEach(function(it){
+        const ps=ryPromoSetOf_(it.name); if(!ps) return;
+        const q=Number(it.qty)||0, unit=Number(it.unit)||ps.supply, total=unit*q, supply=Math.round(total/1.1);
+        push({key:'ry|promo|'+(o.mailId||o.id)+'|'+ps.k,date:d,vcode:v?v.code:'',vname:v?v.name:o.store,ono:'',item:ps.name,qty:q,
+          unit:unit,supply:supply,vat:total-supply,memo:'기획세트 본사 발주 (매장 출고는 대금 아님 · 익월 정산 합산)',recv:o.store,plain:ps.name,warn:''});
+      });
     });
     /* 출고 없는 매출(수기) — 「📊 매출 시트 반영」에서 넣은 줄 */
     ryManualRows_().forEach(function(x){
@@ -8623,6 +8662,8 @@ async function rySheetLines_(){
     const hit=(byInv[o.inv+'|'+itemKey(itemLabel(o.item))]||[])[0]||null;
     o.ord=hit&&hit.st!=='extra'?hit.date:'';
     o.vst=!hit||hit.st==='extra'?'none':hit.st;
+    /* 기획세트 본사 발주 줄은 발주서 자체가 원천이라 발주와 늘 맞습니다 */
+    if(/^ry\|promo\|/.test(o.key)){ o.ord=o.date; o.vst='ok'; }
     o.name=o.plain||itemLabel(o.item);
     const prev=S[o.key];
     /* 발주 대조 결과(vst)가 바뀌어도 다시 씁니다 — 송장 분리 건이 고쳐진 뒤에도 시트에 「발주와 다름」이 남았습니다 */
