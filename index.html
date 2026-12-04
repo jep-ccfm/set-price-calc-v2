@@ -7087,7 +7087,8 @@ async function sboOrderXlsx(chId,rows,opt){
   if(!rows.length){ showToast('내보낼 발주가 없습니다'); return; }
   let so={rows:[]}; try{ so=await sboLoad(); }catch(e){}
   const codes=sboCodeMap_(so), noCode={}, noZip={};
-  const ship=sboToday_();
+  /* opt.ship — 출고희망일을 정해 둔 줄 (레디영 기획세트 초도 출고 12/7 · 12/15) */
+  const ship=opt.ship||sboToday_();
   const aoa=[SBO_ORDER_HEAD.slice()];
   rows.forEach(function(r){
     /* 바로팜 상품명은 「메라블 유쎄라블 …」처럼 브랜드가 붙어 옵니다 — 우리 품목명으로 맞춰 찾습니다 */
@@ -7111,6 +7112,8 @@ async function sboOrderXlsx(chId,rows,opt){
       '발주 타입':sboTypeOf_(chId)||'','출고희망일':ship};
     aoa.push(SBO_ORDER_HEAD.map(function(h){ return v[h]==null?'':String(v[h]); }));
   });
+  /* opt.dry — 파일·복사 없이 줄만 돌려줍니다 (검증용) */
+  if(opt.dry) return {n:aoa.length-1, noCode:Object.keys(noCode), noZip:Object.keys(noZip), aoa:aoa};
   const tag0=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId;
   /* 표 복사 — 제목줄 없이 사방넷 발주등록 칸 순서 그대로 */
   if(opt.copy){
@@ -7716,12 +7719,33 @@ const RY_PROMO_SETS=[
   {k:'ruby',name:'루비알엔 기획세트',barcode:'8809968500339',price:87000,supply:43450,limit:360,
    re:/루비\s*알엔.*기획|기획.*루비\s*알엔/,
    comps:['루비알엔 앰플 클렌저 150ml 1','루비알엔 토닝샷 앰플 55ml 1','루비알엔 피코샷 크림 55ml 1','[증정] 루비알엔 앰플 겔 마스크 3매'],
-   pack:'지퍼백 + 띠지(4도) · 증정 스티커 · 세트 바코드 · READY YOUNG ONLY'},
+   pack:'지퍼백 + 띠지(4도) · 증정 스티커 · 세트 바코드 · READY YOUNG ONLY',
+   /* 초도 출고 — 강소정 MD 12/3 최종안 → 12/4 레디영 확인 (10개 매장 · 제주애월·성수2호점 제외). 지점 이름은 발주 메일 표기 */
+   first:{date:'2026-12-07',stores:[['명동레디영',30],['명동플래그쉽레디영',20],['명동타운레디영',5],['홍대레디영',30],
+     ['홍대스트리트레디영(홍대2호점)',10],['성수레디영',30],['강남레디영',10],['두타몰레디영',10],['부산레디영',20],['제주레디영',10]]}},
   {k:'eye',name:'유쎄라블 아이크림 기획세트',barcode:'8809968500346',price:72000,supply:33000,limit:360,
    re:/아이\s*크림.*기획|기획.*아이\s*크림/,
    comps:['유쎄라블 타이트닝샷 600 아이크림 15ml 1','유쎄라블 리프팅샷 900 아이크림 15ml 1','[증정] 리프팅샷 900 아이크림 미니어처 5ml 1','[증정] 유쎄라블 올페이스 텐션 마스크팩 2매'],
-   pack:'레디영 PP박스 · 증정 스티커 · 세트 바코드 · READY YOUNG ONLY'}
+   pack:'레디영 PP박스 · 증정 스티커 · 세트 바코드 · READY YOUNG ONLY',
+   first:{date:'2026-12-15',stores:[['명동레디영',30],['명동플래그쉽레디영',30],['명동타운레디영',5],['홍대레디영',10],
+     ['홍대스트리트레디영(홍대2호점)',10],['성수레디영',20],['강남레디영',30],['두타몰레디영',10],['부산레디영',5],['제주레디영',10]]}}
 ];
+/* 초도 출고 → 사방넷 발주 줄 (2026-12-04)
+   720개(세트별 360)는 레디영이 한 번에 사입했고, 매장으로는 나눠 나갑니다 — 남는 물량은 에자일 보관 → 리오더는 레디영 출고 요청 발주서(발주 메일)로.
+   주소·전화는 그 지점의 가장 최근 발주 메일 배송지를 씁니다. 출고희망일 = 초도 출고일. */
+function ryPromoFirstRows_(ps){
+  if(!ps.first) return [];
+  const c=ryPromoCfg_(ps.k), list=(ordersOf('ready')||[]).filter(function(o){ return o.src==='발주메일'; });
+  const d8=ps.first.date.replace(/-/g,'');
+  return ps.first.stores.map(function(x,i){
+    const st=x[0], key=ryStoreKey(st);
+    const last=list.filter(function(o){ return ryStoreKey(orderStore_(o))===key&&o.addr; })
+      .sort(function(a,b){ return String(b.date).localeCompare(String(a.date)); })[0]||{};
+    return {date:ps.first.date, store:st, addr:last.addr||'', tel:last.tel||'', item:ps.name, qty:x[1],
+      code:c.code?[c.code,ps.name]:'', ono:'RYGS'+d8+'-'+ps.k+'-'+String(i+1).padStart(2,'0'),
+      memo1:'레디영 기획세트 초도 출고', memo2:ps.name+' '+x[1]+'개 · 720 일괄 사입분 분할 출고'};
+  });
+}
 function ryPromoSetOf_(name){
   const t=String(name||'').replace(/\s+/g,' ');
   return RY_PROMO_SETS.filter(function(ps){ return ps.re.test(t)||itemKey(t)===itemKey(ps.name); })[0]||null;
@@ -7735,14 +7759,24 @@ function ryPromoCfg_(k){
 /* 세트별 발주·출고 — 지점마다 */
 function ryPromoUse_(so){
   const out={};
-  RY_PROMO_SETS.forEach(function(ps){ out[ps.k]={ord:0,ship:0,stores:{}}; });
+  /* 같은 지점을 다르게 적어도(「명동레디영」·「레디영 명동점」) 한 줄로 — 처음 적힌 이름을 씁니다 */
+  const slot=function(u,name){
+    const key=Object.keys(u.stores).filter(function(s){ return ryStoreKey(s)===ryStoreKey(name); })[0]||String(name||'미상');
+    return u.stores[key]=u.stores[key]||{plan:0,ord:0,ship:0,first:''};
+  };
+  RY_PROMO_SETS.forEach(function(ps){
+    const u=out[ps.k]={plan:0,ord:0,ship:0,stores:{}};
+    /* ① 초도 출고 계획 (720 일괄 사입분) */
+    ((ps.first&&ps.first.stores)||[]).forEach(function(x){ const g=slot(u,x[0]); g.plan+=x[1]; u.plan+=x[1]; });
+  });
   let sup={}; try{ sup=supersededOrders(ordersOf('ready')||[]); }catch(e){}
+  /* ② 리오더 — 레디영 출고 요청 발주서(발주 메일) */
   (ordersOf('ready')||[]).forEach(function(o){
     if(o.src!=='발주메일'||sup[o.id]) return;
     (o.items||[]).forEach(function(it){
       const ps=ryPromoSetOf_(it.name); if(!ps) return;
-      const q=Number(it.qty)||0, st=orderStore_(o)||'미상', u=out[ps.k];
-      u.ord+=q; const g=u.stores[st]=u.stores[st]||{ord:0,ship:0,first:''};
+      const q=Number(it.qty)||0, u=out[ps.k];
+      u.ord+=q; const g=slot(u,orderStore_(o)||'미상');
       g.ord+=q; if(!g.first||String(o.date)<g.first) g.first=String(o.date||'');
     });
   });
@@ -7753,8 +7787,12 @@ function ryPromoUse_(so){
     const q=Number(r.q)||0, u=out[ps.k];
     u.ship+=q;
     /* 출고 받는 분(「명동레디영」)을 발주 지점 이름에 맞춥니다 */
-    const key=Object.keys(u.stores).filter(function(s){ return ryStoreKey(s)===ryStoreKey(r.r); })[0]||String(r.r||'미상');
-    const g=u.stores[key]=u.stores[key]||{ord:0,ship:0,first:''}; g.ship+=q;
+    slot(u,r.r).ship+=q;
+  });
+  /* 남은 수량(우리 물류 보관) = 한정 − 지점마다 max(초도 계획 + 리오더, 실제 출고) — 아직 안 나간 계획분도 빼 둡니다 */
+  Object.keys(out).forEach(function(k){
+    const u=out[k]; u.used=0;
+    Object.keys(u.stores).forEach(function(s){ const g=u.stores[s]; u.used+=Math.max(g.plan+g.ord,g.ship); });
   });
   return out;
 }
@@ -7765,18 +7803,19 @@ function buildRyPromoSets_(){
   if(!ryPromoSo){ sboLoad().then(function(so){ ryPromoSo=so; if(currentView==='ch_ready') refreshCurrentView(); }).catch(function(){}); }
   const colOf=function(left){ return left<=0?'#C62828':left<=30?'var(--warn)':'var(--good)'; };
   const right=RY_PROMO_SETS.map(function(ps){
-    const left=ryPromoCfg_(ps.k).limit-U[ps.k].ord;
+    const left=ryPromoCfg_(ps.k).limit-U[ps.k].used;
     return ps.name.replace(/ 기획세트$/,'')+' 남은 <span style="color:'+colOf(left)+';">'+fmt(left)+'</span>';
   }).join(' · ');
   const fp=foldPanel('🎁 레디영 기획세트 (한정 수량)',right,'setPriceCalc:ryPromoOpen',true);
   const nt=document.createElement('div');nt.className='hint';nt.style.marginBottom='10px';
-  nt.innerHTML='레디영 전용 · <b>12/7 전 지점 출고 → 12/11 공식 판매</b>. 부품은 12/1 내부샘플(SMP261201-2)로 들어와 세트별 <b>360개</b>를 조립합니다.<br>'+
-    '<b>남은 수량 = 한정 수량 − 레디영 발주 누적</b> (출고는 사방넷 「약국 공급」 기록). 품목코드는 에자일과 협의 중 — 정해지면 칸에 넣어 주세요.';
+  nt.innerHTML='레디영 전용 · 세트별 <b>360개, 총 720개 일괄 사입</b> (12/4 레디영 확인). 초도 출고는 10개 매장 — <b>루비알엔 12/7 · 아이크림 12/15</b>, 남는 물량은 에자일 보관.<br>'+
+    '리오더 = 레디영 출고 요청 발주서(발주 메일) → 추가 결제 없이 당일 출고 · 지점별 최소 5세트. 360개 소진 후엔 신규 발주·결제.<br>'+
+    '<b>남은 수량 = 한정 − (초도 계획 + 리오더 발주, 이미 더 나갔으면 출고)</b>. 출고 후 지점별 송장번호를 레디영에 공유하세요.';
   fp.body.appendChild(nt);
   const grid=document.createElement('div');
   grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;';
   RY_PROMO_SETS.forEach(function(ps){
-    const c=ryPromoCfg_(ps.k), u=U[ps.k], left=c.limit-u.ord, pct=c.limit?Math.max(0,Math.min(100,Math.round(u.ord/c.limit*100))):0;
+    const c=ryPromoCfg_(ps.k), u=U[ps.k], left=c.limit-u.used, pct=c.limit?Math.max(0,Math.min(100,Math.round(u.used/c.limit*100))):0;
     const col=colOf(left);
     const card=document.createElement('div');
     card.style.cssText='border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#FBFAF7;min-width:0;';
@@ -7784,10 +7823,11 @@ function buildRyPromoSets_(){
         '<b style="font-size:14px;">'+settleEsc_(ps.name)+'</b><span style="font-size:12px;color:var(--ink-mute);">판매가 '+fmt(ps.price)+' · 공급가 '+fmt(ps.supply)+' (VAT 포함)</span></div>'+
       '<div style="display:flex;gap:18px;margin:10px 0 6px;flex-wrap:wrap;font-size:12.5px;">'+
         '<div>한정<br><b style="font-size:18px;">'+fmt(c.limit)+'</b></div>'+
-        '<div>발주 누적<br><b style="font-size:18px;">'+fmt(u.ord)+'</b></div>'+
+        '<div>초도 계획<br><b style="font-size:18px;">'+fmt(u.plan)+'</b>'+(ps.first?'<div style="font-size:11.5px;color:var(--ink-mute);">'+ps.first.date.slice(5).replace('-','/')+' 출고</div>':'')+'</div>'+
+        '<div>리오더 발주<br><b style="font-size:18px;">'+fmt(u.ord)+'</b></div>'+
         '<div>출고 누적<br><b style="font-size:18px;">'+fmt(u.ship)+'</b></div>'+
         '<div>남은 수량<br><b style="font-size:18px;color:'+col+';">'+fmt(left)+'</b>'+
-          (left<0?'<div style="color:#C62828;font-weight:800;">⚠ 한정 수량 초과 발주</div>':left===0?'<div style="color:#C62828;font-weight:700;">소진</div>':left<=30?'<div style="color:var(--warn);font-weight:700;">1카톤(30) 이하</div>':'')+'</div>'+
+          (left<0?'<div style="color:#C62828;font-weight:800;">⚠ 한정 수량 초과</div>':left===0?'<div style="color:#C62828;font-weight:700;">소진</div>':left<=30?'<div style="color:var(--warn);font-weight:700;">1카톤(30) 이하</div>':'')+'</div>'+
       '</div>'+
       '<div style="height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-bottom:10px;"><div style="height:100%;width:'+pct+'%;background:'+col+';"></div></div>'+
       '<div style="font-size:12px;line-height:1.7;color:var(--ink-soft);">'+ps.comps.map(settleEsc_).join('<br>')+'</div>'+
@@ -7809,14 +7849,30 @@ function buildRyPromoSets_(){
     mk('한정 수량',String(c.limit),'360',70,function(v){ lib.rySetCfg[ps.k].limit=v===''?null:Math.max(0,parseInt(v,10)||0); });
     if(!c.code){ const w=document.createElement('span');w.style.cssText='font-size:11.5px;color:var(--warn);';w.textContent='코드 미정 — 사방넷 엑셀엔 코드 없음으로 나갑니다';cf.appendChild(w); }
     card.appendChild(cf);
+    /* 초도 출고 → 사방넷 발주 엑셀 (출고희망일 = 초도 출고일) */
+    if(ps.first){
+      const fr=document.createElement('div');fr.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;';
+      const b=document.createElement('button');b.className='icon-btn';
+      b.textContent='📤 초도 출고 사방넷 엑셀 ('+ps.first.date.slice(5).replace('-','/')+' · '+ps.first.stores.length+'곳 '+fmt(u.plan)+'개)';
+      b.title='사방넷 발주등록 → 엑셀등록(기본서식)에 올리는 파일입니다. 출고희망일 '+ps.first.date+' · 주소·전화는 지점별 최근 발주 메일 배송지';
+      b.addEventListener('click',function(){
+        const rows=ryPromoFirstRows_(ps);
+        const na=rows.filter(function(r){ return !r.addr; }).map(function(r){ return r.store; });
+        if(na.length&&!confirm('배송지를 못 찾은 지점이 있습니다: '+na.join(', ')+String.fromCharCode(10,10)+'[확인] 그대로 받기 (사방넷에서 주소 입력)   [취소] 그만두기')) return;
+        sboOrderXlsx('ready',rows,{ship:ps.first.date});
+      });
+      fr.appendChild(b);
+      card.appendChild(fr);
+    }
     /* 지점별 */
     const sts=Object.keys(u.stores).sort(function(a,b){ return a.localeCompare(b,'ko'); });
     if(sts.length){
       const t=document.createElement('table');t.className='led-table';t.style.marginTop='10px';
-      t.innerHTML='<thead><tr><th>지점</th><th style="text-align:right;">발주</th><th style="text-align:right;">출고</th><th>첫 발주</th></tr></thead>';
+      t.innerHTML='<thead><tr><th>지점</th><th style="text-align:right;">초도</th><th style="text-align:right;">리오더</th><th style="text-align:right;">출고</th><th>첫 리오더</th></tr></thead>';
       const tb=document.createElement('tbody');
+      const dash='<span style="color:var(--ink-mute);">-</span>';
       sts.forEach(function(s){ const g=u.stores[s]; const tr=document.createElement('tr');
-        tr.innerHTML='<td>'+settleEsc_(s)+'</td><td style="text-align:right;">'+fmt(g.ord)+'</td><td style="text-align:right;">'+(g.ship?fmt(g.ship):'<span style="color:var(--ink-mute);">-</span>')+'</td><td style="font-size:12px;">'+settleEsc_(g.first||'')+'</td>';
+        tr.innerHTML='<td>'+settleEsc_(s)+'</td><td style="text-align:right;">'+(g.plan?fmt(g.plan):dash)+'</td><td style="text-align:right;">'+(g.ord?fmt(g.ord):dash)+'</td><td style="text-align:right;">'+(g.ship?fmt(g.ship):dash)+'</td><td style="font-size:12px;">'+settleEsc_(g.first||'')+'</td>';
         tb.appendChild(tr); });
       t.appendChild(tb);
       const bx=document.createElement('div');bx.style.cssText='overflow-x:auto;';bx.appendChild(t);card.appendChild(bx);
