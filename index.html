@@ -8414,8 +8414,9 @@ async function ecLines_(ch,mk){
       (o.items||[]).forEach(function(it){
         const ps=ryPromoSetOf_(it.name); if(!ps) return;
         const q=Number(it.qty)||0, unit=Number(it.unit)||ps.supply, total=unit*q, supply=Math.round(total/1.1);
+        /* 판매입력 단가 칸은 다른 레디영 줄처럼 VAT 별도 (43,450 → 39,500 · 레디영_품목표와 같은 값) */
         push({key:'ry|promo|'+(o.mailId||o.id)+'|'+ps.k,date:d,vcode:v?v.code:'',vname:v?v.name:o.store,ono:'',item:ps.name,qty:q,
-          unit:unit,supply:supply,vat:total-supply,memo:'기획세트 본사 발주 (매장 출고는 대금 아님 · 익월 정산 합산)',recv:o.store,plain:ps.name,warn:''});
+          unit:Math.round(unit/1.1),supply:supply,vat:total-supply,memo:'기획세트 본사 발주 (매장 출고는 대금 아님 · 익월 정산 합산)',recv:o.store,plain:ps.name,warn:''});
       });
     });
     /* 출고 없는 매출(수기) — 「📊 매출 시트 반영」에서 넣은 줄 */
