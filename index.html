@@ -5040,12 +5040,13 @@ const SETTLE_BANK={'54106474904035':{bank:'IBK기업은행',holder:'(주)고지�
                    '54106474904042':{bank:'IBK기업은행',holder:'(주)고지식바이오',disp:'541-064749-04-042'}};
 /* 레디영 법인 — 2026-11-11 (주)레디영 → (주)피앤비랩 으로 법인명·대표 변경 (사업자등록증 11/11 발급, b2b@readyyoung.kr 11/12 안내).
    from = 이 귀속월 정산분부터 그 법인으로 정산서·세금계산서를 냅니다.
-   ※ 피앤비랩 적용 시점(11월분부터)은 레디영에 문의 중 — 확정되면 pending 을 지우고 from 을 맞추세요.
+   피앤비랩 적용 = 11월분부터 확정 (재무 11/27 11월 매출부터 피앤비랩 계산서 · 12/4 레디영 SCM 윤현모 「주식회사 피앤비랩으로 발행」).
+   본사 거래(기획세트 본사 발주 · 신라면세점 · 창고)는 이카운트 거래처 356-88-03456 (주)피앤비랩 — 강남점과 같은 사업자번호(12/4 레디영 확인).
    상대 통장사본은 받았지만 입금은 레디영 → 우리라 정산서에 넣을 일이 없어 여기 두지 않습니다(공개 저장소). */
 const RY_ENTITY=[
   {from:'0000-00', name:'(주)레디영',   bizNo:'',             ceo:'',     addr:''},
   {from:'2026-11', name:'(주)피앤비랩', bizNo:'356-88-03456', ceo:'김세영', addr:'서울특별시 강남구 테헤란로5길 51-16, 2층(역삼동)',
-   was:'(주)레디영', pending:true}
+   was:'(주)레디영'}
 ];
 function ryEntity(mk){
   let hit=RY_ENTITY[0];
@@ -8667,6 +8668,10 @@ async function rySheetLines_(){
     if(/^ry\|promo\|/.test(o.key)){ o.ord=o.date; o.vst='ok'; }
     o.name=o.plain||itemLabel(o.item);
     const prev=S[o.key];
+    /* 이미 이카운트에 올린 줄은 그때 거래처코드를 지킵니다 (2026-12-04).
+       거래처표에서 본사·신라면세점·창고1 을 피앤비랩(356-88-03456)으로 바꾸자 10/20 · 11/19 신라면세점 줄(638-25-01831 로 업로드)까지
+       새 코드로 다시 써졌습니다 — 이카운트·매출 시트와 어긋납니다. 고칠 거면 이카운트에서 먼저 고치고 여기서 손으로 맞춥니다. */
+    if(prev&&prev.vc&&o.vcode&&prev.vc!==o.vcode&&ecDoneOf_()[o.key]){ o.vcode=prev.vc; o.vname=prev.vn||o.vname; }
     /* 발주 대조 결과(vst)가 바뀌어도 다시 씁니다 — 송장 분리 건이 고쳐진 뒤에도 시트에 「발주와 다름」이 남았습니다 */
     o.state=!prev?'new':(prev.q!==o.qty||prev.tot!==o.supply+o.vat||prev.vc!==o.vcode||prev.code!==o.code||(prev.vst&&prev.vst!=='man'&&prev.vst!==o.vst))?'chg':'done';
   });
