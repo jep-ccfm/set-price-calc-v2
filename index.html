@@ -7756,6 +7756,10 @@ function ryPromoCfg_(k){
   const c=all[k]||{};
   return {code:String(c.code||''),limit:(c.limit==null||c.limit==='')?(ps.limit||0):(Number(c.limit)||0)};
 }
+/* 사방넷 출고 줄이 기획세트인지 — 상품코드(M500KR·M501KR) 또는 품목명 */
+function ryPromoShipOf_(r){
+  return RY_PROMO_SETS.filter(function(x){ const c=ryPromoCfg_(x.k).code; return (c&&r.ic===c)||ryPromoSetOf_(r.i)===x; })[0]||null;
+}
 /* 세트별 발주·출고 — 지점마다 */
 function ryPromoUse_(so){
   const out={};
@@ -7782,7 +7786,7 @@ function ryPromoUse_(so){
   });
   ((so&&so.rows)||[]).forEach(function(r){
     if(r.m!=='약국 공급') return;
-    const ps=RY_PROMO_SETS.filter(function(x){ const c=ryPromoCfg_(x.k).code; return (c&&r.ic===c)||ryPromoSetOf_(r.i)===x; })[0];
+    const ps=ryPromoShipOf_(r);
     if(!ps) return;
     const q=Number(r.q)||0, u=out[ps.k];
     u.ship+=q;
@@ -8362,6 +8366,9 @@ async function ecLines_(ch,mk){
       if(r.m!=='약국 공급'||!r.v) return;
       const d=String(r.fin||r.d||''); if(d.slice(0,7)!==mk||d<EC_CUTOVER) return;
       const memo=String(r.b||'')+' '+String(r.msg||'');
+      /* 레디영 기획세트 — 720개를 사입 기준으로 한 번에 매출·계산서 (선결제, 유저 결정 2026-12-04).
+         매장 출고(초도·리오더)는 나눠 나갈 뿐이라 지점별 매출로 또 잡으면 두 번 들어갑니다 */
+      if(ryPromoShipOf_(r)){ skipped.push(r.r+' '+r.i+' ×'+r.q+' (기획세트 — 720 사입분 출고, 매출은 사입 때 한 번)'); return; }
       /* 협찬 — 10/12 제주애월 「박한별 협찬 관련 퀵 배송」 2개가 매출로 잡혔습니다 */
       const free=/테스터|디피|샘플|인플루언서|체험단|무상|협찬/.test(memo), paid=/공급|발주|판매/.test(memo);
       if(free&&!paid){ skipped.push(r.r+' '+r.i+' ×'+r.q+' (무상: '+memo.trim()+')'); return; }
@@ -10195,6 +10202,8 @@ async function ryVerifyRows(got0){
     if(r.sbo){
       const note=entryKey_(String(c.bigo>=0?r[c.bigo]||'':'')+' '+String(c.msg>=0?r[c.msg]||'':''));
       if(ENTRY_FREE.test(note)&&!/공급|판매|발주/.test(note)) return;
+      /* 기획세트 초도 출고 — 720 사입분을 대시보드 계획대로 나눠 보낸 것이라 짝지을 발주 메일이 없습니다 (리오더는 발주 메일과 대조) */
+      if(/기획세트\s*초도\s*출고/.test(note)) return;
     }
     let store=ryStoreKey(r[c.recv]);
     /* 온라인몰·창고 물량은 수취인이 담당자 이름입니다. 그런데 관리메모1 에
