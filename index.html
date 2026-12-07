@@ -8372,6 +8372,8 @@ function ecBiz_(v){
   return d.length===10?d.slice(0,3)+'-'+d.slice(3,5)+'-'+d.slice(5):String(v||'').trim();
 }
 function ecDoneOf_(){ lib.ecountDone=lib.ecountDone||{}; return lib.ecountDone; }
+/* 올릴 때 쓴 날짜 — 출고 전에 주문일로 올린 바로팜·자사몰 줄이 나중에 출고일로 바뀌어 다른 달로 가지 않게 (2026-12-07) */
+function ecDateOf_(){ lib.ecountDate=lib.ecountDate||{}; return lib.ecountDate; }
 /* 아쿠아메디 출고 줄마다 「테스터 몇 개가 섞였나」 — 사방넷 메모에 안 적혀 온 건만 여기 적습니다.
    열쇠는 사방넷 출고 줄 열쇠(r.k), 값은 뺄 개수(0 = 전부 판매). 한 번 答하면 다시 안 묻습니다. */
 function aqFreeOf_(){ lib.aqFree=lib.aqFree||{}; return lib.aqFree; }
@@ -8390,6 +8392,44 @@ async function ecLines_(ch,mk){
   };
   if(ch==='ready'){
     const so=await sboLoad();
+    /* 발주 메일 → 바로 판매입력 (2026-12-07 유저 요청 — 아쿠아메디처럼 출고를 기다리지 않습니다)
+       RY_ORD_FROM 이후 발주는 발주 한 줄 = 판매입력 한 줄 (발주일 · 발주 수량 · 레디영 공급가).
+       나중에 사방넷 출고가 들어오면 발주 대조(같은 송장 · 같은 품목)로 그 발주에 흡수해 두 번 안 나옵니다.
+       예외 — 그 발주의 출고 줄을 이미 이카운트에 올렸으면(예전 방식) 출고 줄을 그대로 두고 발주 줄은 안 만듭니다. */
+    const ED=ecDoneOf_(), absorb={}, absorbed=[];
+    let vr=null; try{ vr=await ryVerifyCached_(); }catch(e){ vr=null; }
+    if(vr){
+      const ik_=function(n){ return itemKey(itemLabel(n)); };
+      const shipBy={};   /* 송장|품목 → 사방넷 출고 줄 열쇠 */
+      (so.rows||[]).forEach(function(r){ if(r.m==='약국 공급'&&r.v) (shipBy[r.v+'|'+ik_(r.i)]=shipBy[r.v+'|'+ik_(r.i)]||[]).push('ry|'+r.k); });
+      let sup={}; try{ sup=supersededOrders(ordersOf('ready')||[]); }catch(e){}
+      const byOrd={}, keys=[];
+      vr.forEach(function(v){
+        if(!v.oid||v.st==='extra'||sup[v.oid]) return;
+        if(String(v.date||'')<RY_ORD_FROM) return;
+        if(ryPromoSetOf_(v.item)) return;   /* 기획세트 리오더 발주서는 대금 아님 (출고 요청용) */
+        const k=v.oid+'|'+ik_(v.item);
+        let g=byOrd[k]; if(!g){ g=byOrd[k]={k:k,v:v,want:0,invs:{},st:v.st}; keys.push(k); }
+        g.want+=Number(v.want)||0;
+        if(g.st==='ok'&&v.st!=='ok') g.st=v.st;
+        String(v.inv||'').split(/\s*,\s*/).filter(Boolean).forEach(function(iv){ g.invs[iv]=1; });
+      });
+      keys.forEach(function(k){
+        const g=byOrd[k], v=g.v, ik=ik_(v.item), invs=Object.keys(g.invs);
+        const ships=[]; invs.forEach(function(iv){ (shipBy[iv+'|'+ik]||[]).forEach(function(s){ if(ships.indexOf(s)<0) ships.push(s); }); });
+        const key='ry|ord|'+k;
+        if(!ED[key]&&ships.some(function(s){ return ED[s]; })) return;   /* 출고 줄로 이미 올림 — 예전 방식 유지 */
+        invs.forEach(function(iv){ absorb[iv+'|'+ik]=key; });
+        const d=String(v.date||''); if(d.slice(0,7)!==mk||d<EC_CUTOVER) return;
+        const it=ecItem_(M,v.item), price=it?it.price:0, q=g.want;
+        const total=price*q, supply=Math.round(total/1.1);
+        const vd=ecVendorRY_(M,v.store);
+        push({key:key,date:d,vcode:vd?vd.code:'',vname:vd?vd.name:v.store,ono:'',item:v.item,qty:q,
+          unit:it?it.unit:0,supply:supply,vat:total-supply,inv:invs.join(', '),recv:v.store,plain:it?it.name:'',ordSt:g.st,
+          memo:'발주 '+d+' · '+v.store+(invs.length?' · 사방넷 송장 '+invs.join(', '):' · 출고 전'),
+          warn:price?'':'단가 없음'});
+      });
+    }
     (so.rows||[]).forEach(function(r){
       if(r.m!=='약국 공급'||!r.v) return;
       const d=String(r.fin||r.d||''); if(d.slice(0,7)!==mk||d<EC_CUTOVER) return;
@@ -8400,6 +8440,9 @@ async function ecLines_(ch,mk){
       /* 협찬 — 10/12 제주애월 「박한별 협찬 관련 퀵 배송」 2개가 매출로 잡혔습니다 */
       const free=/테스터|디피|샘플|인플루언서|체험단|무상|협찬/.test(memo), paid=/공급|발주|판매/.test(memo);
       if(free&&!paid){ skipped.push(r.r+' '+r.i+' ×'+r.q+' (무상: '+memo.trim()+')'); return; }
+      /* 발주 줄로 이미 나간 출고 — 합칩니다 */
+      const ab=absorb[r.v+'|'+itemKey(itemLabel(r.i))];
+      if(ab){ merged.push(r.r+' '+r.i+' ×'+r.q+' ← 발주 줄'); absorbed.push('ry|'+r.k); return; }
       const it=ecItem_(M,r.i); const price=it?it.price:0;
       const total=price*(r.q||0), supply=Math.round(total/1.1);
       const v=ecVendorRY_(M,r.r);
@@ -8426,6 +8469,7 @@ async function ecLines_(ch,mk){
       push({key:'ry|'+x.k,date:x.d,vcode:x.vc,vname:x.vn,ono:'',item:x.item,qty:x.q,unit:x.unit,supply:x.sup,vat:x.vat,
         memo:'수기 매출'+(x.memo?' · '+x.memo:''),warn:''});
     });
+    out.absorbed=absorbed;
   } else if(ch==='aquamedi'){
     /* 두 갈래입니다 (2026-10-26)
        ① 카톡 발주 — 발주를 등록하는 순간(src '카톡') 발주일로 바로 판매입력 줄이 됩니다. 사방넷 출고를 기다리지 않습니다.
@@ -8580,9 +8624,20 @@ async function ecLines_(ch,mk){
     });
   } else {
     const led=(lib.ledger&&lib.ledger[ch])||{months:{}};
+    /* 출고 전 주문도 바로 판매입력 (2026-12-07 유저 요청) — 날짜는 출고일, 아직 안 나갔으면 주문일.
+       출고 전에 올린 줄은 올릴 때 날짜(lib.ecountDate)를 지켜 나중에 출고일이 생겨도 다른 달로 옮겨 가지 않습니다 */
+    const EDt=ecDateOf_();
     Object.keys(led.months||{}).forEach(function(m){
       (led.months[m].docs||[]).forEach(function(d){
-        const sd=String(d.shipDate||''); if(sd.slice(0,7)!==mk||String(d.date||'')<EC_CUTOVER) return;
+        if(String(d.date||'')<EC_CUTOVER) return;
+        const sd0=String(d.shipDate||''), pre=!sd0;
+        /* 받을지 확인 대기(⏸ lib.storeHold) 약국의 안 나간 주문은 「받기」 전까지 올리지 않습니다 — 안 받으면 매출이 아닙니다 */
+        if(pre&&storeHoldHit_(d.branch,d.addr||(d.meta||{})['약국주소']||(d.meta||{})['주소']||'')&&!holdOkOf_()[ch+'|'+d.serial]){
+          skipped.push((d.branch||'')+' 주문 '+d.date+' (⏸ 받을지 확인 대기)'); return; }
+        const lineDate=function(key){ return EDt[key]||sd0||String(d.date||''); };
+        const pushD=function(o){ o.date=lineDate(o.key); if(o.date.slice(0,7)!==mk) return;
+          if(pre&&!EDt[o.key]) o.memo=(o.memo||'')+' · 출고 전 (주문일로)'; push(o); };
+        const sd=sd0||String(d.date||'');
         const meta=d.meta||{};
         const si=(lib.storeInfo||{})[d.branch]||{};
         const biz=ch==='barofarm'?meta['사업자번호']:(si.bizNo||'');
@@ -8612,14 +8667,14 @@ async function ecLines_(ch,mk){
               const last=i===st.items.length-1;
               const s1=last?rs:Math.round(sup*W[i]/ws), v1=last?rv:Math.round(vt*W[i]/ws); rs-=s1; rv-=v1;
               const fq=bfTake(nm), n=q+fq;
-              push({key:'ba|'+d.serial+'|'+itemKey(it.name)+'|'+itemKey(nm),date:sd,vcode:biz?ecBiz_(biz):'',
+              pushD({key:'ba|'+d.serial+'|'+itemKey(it.name)+'|'+itemKey(nm),date:sd,vcode:biz?ecBiz_(biz):'',
                 vname:d.branch||'',ono:'BF'+d.serial,item:nm,qty:n,unit:n?Math.round(s1/n):0,supply:s1,vat:v1,free:fq,
                 memo:'주문 '+d.date+' · '+it.name+' '+q+'세트 나눔'+bfMemo(fq,q),warn:''});
             });
             return;
           }
           const fq=ch==='barofarm'?bfTake(it.name):0, n=q+fq;
-          push({key:ch.slice(0,2)+'|'+d.serial+'|'+itemKey(it.name),date:sd,vcode:biz?ecBiz_(biz):'',
+          pushD({key:ch.slice(0,2)+'|'+d.serial+'|'+itemKey(it.name),date:sd,vcode:biz?ecBiz_(biz):'',
             vname:(ch==='pharmmall'?(si.biz||d.branch):d.branch)||'',ono:(ch==='barofarm'?'BF':'')+d.serial,item:it.name,qty:n,
             unit:n?Math.round(sup/n):0,supply:sup,vat:vt,free:fq,memo:'주문 '+d.date+bfMemo(fq,q),warn:''});
         });
@@ -8634,7 +8689,17 @@ async function ecLines_(ch,mk){
     if(!slot[g]){ seq[o.date]=(seq[o.date]||0)+1; slot[g]=seq[o.date]; }
     o.seq=slot[g];
   });
-  return {lines:out,skipped:skipped,merged:merged,ask:ask,kk:kkAll};
+  return {lines:out,skipped:skipped,merged:merged,ask:ask,kk:kkAll,absorbed:out.absorbed||[]};
+}
+/* 레디영 발주 기준 판매입력 시작일 — 이 날 이후 발주 메일은 등록 즉시 판매입력 줄이 됩니다 (2026-12-07) */
+const RY_ORD_FROM='2026-12-01';
+/* 발주 대조는 배송요청시트·사방넷을 다 읽어 무겁습니다 — 달마다 ecLines_ 를 부를 때 1분 안엔 한 번만 */
+let ryVerifyMemo=null;
+function ryVerifyCached_(){
+  if(ryVerifyMemo&&Date.now()-ryVerifyMemo.at<60*1000) return ryVerifyMemo.p;
+  const p=ryVerifyRows(); ryVerifyMemo={at:Date.now(),p:p};
+  p.catch(function(){ ryVerifyMemo=null; });
+  return p;
 }
 /* ---------- 레디영 → 매출 시트 반영 (2026-10-19) ----------
    10월부터 레디영 출고가 사방넷으로 옮겨 가면서, 배송요청시트를 읽던 두 시트가 9/30 에 멈췄습니다.
@@ -8645,10 +8710,11 @@ async function ecLines_(ch,mk){
 function rySheetOf_(){ lib.rySheet=lib.rySheet||{at:'',rows:{}}; lib.rySheet.rows=lib.rySheet.rows||{}; return lib.rySheet; }
 async function rySheetLines_(){
   const now=sboToday_().slice(0,7);
-  const out=[];
+  const out=[], absorbed=[];
   for(let m=EC_CUTOVER.slice(0,7);m<=now;){
     /* 수기 매출(ry|man|…)은 이미 rySheet 에 man|… 로 들어 있습니다 — 또 담으면 두 번 잡힙니다 */
     const r=await ecLines_('ready',m); r.lines.forEach(function(o){ if(!/^ry\|man\|/.test(o.key)) out.push(o); });
+    (r.absorbed||[]).forEach(function(k){ absorbed.push(k); });
     const y=+m.slice(0,4), mo=+m.slice(5,7); m=mo===12?(y+1)+'-01':y+'-'+String(mo+1).padStart(2,'0');
   }
   /* 발주 대조 — 같은 송장 · 같은 품목인 발주 줄을 찾습니다 */
@@ -8666,6 +8732,8 @@ async function rySheetLines_(){
     o.vst=!hit||hit.st==='extra'?'none':hit.st;
     /* 기획세트 본사 발주 줄은 발주서 자체가 원천이라 발주와 늘 맞습니다 */
     if(/^ry\|promo\|/.test(o.key)){ o.ord=o.date; o.vst='ok'; }
+    /* 발주 줄 — 발주일이 곧 매출일, 대조 상태는 발주 대조 결과 그대로 (출고 전이면 wait) */
+    if(/^ry\|ord\|/.test(o.key)){ o.ord=o.date; o.vst=o.ordSt||'wait'; }
     o.name=o.plain||itemLabel(o.item);
     const prev=S[o.key];
     /* 이미 이카운트에 올린 줄은 그때 거래처코드를 지킵니다 (2026-12-04).
@@ -8676,6 +8744,7 @@ async function rySheetLines_(){
     o.state=!prev?'new':(prev.q!==o.qty||prev.tot!==o.supply+o.vat||prev.vc!==o.vcode||prev.code!==o.code||(prev.vst&&prev.vst!=='man'&&prev.vst!==o.vst))?'chg':'done';
   });
   out.waiting=vr.filter(function(v){ return v.st==='wait'||v.st==='miss'; });
+  out.absorbed=absorbed;   /* 발주 줄에 흡수된 사방넷 출고 줄 열쇠 — 시트에 예전 출고 줄이 남아 있으면 지웁니다 */
   return out;
 }
 function rySheetRow_(o){
@@ -8723,7 +8792,11 @@ async function sheetAutoSync_(){
     const live={}; L.forEach(function(o){ live[o.key]=1; });
     const so=await sboLoad(), src={};
     (so.rows||[]).forEach(function(r){ if(r.m==='약국 공급'&&r.v) src['ry|'+r.k]=1; });
-    const R2=rySheetOf_(), drop=Object.keys(R2.rows).filter(function(k){ return src[k]&&!live[k]; });
+    /* 발주 줄로 바뀐 출고 줄(L.absorbed)은 숫자와 상관없이 지웁니다 — 안 지우면 발주 줄과 두 번 잡힙니다 (2026-12-07) */
+    const R2=rySheetOf_(), ab={}; (L.absorbed||[]).forEach(function(k){ ab[k]=1; });
+    const gone=Object.keys(R2.rows).filter(function(k){ return ab[k]&&!live[k]; });
+    if(gone.length){ gone.forEach(function(k){ delete R2.rows[k]; }); R2.at=new Date().toISOString(); changed++; }
+    const drop=Object.keys(R2.rows).filter(function(k){ return src[k]&&!live[k]; });
     if(drop.length&&drop.length<=10){ drop.forEach(function(k){ delete R2.rows[k]; }); R2.at=new Date().toISOString(); changed++; }
   }catch(e){}
   try{
@@ -9158,7 +9231,7 @@ function buildEcountPanel_(){
   const nt=document.createElement('div');nt.className='hint';nt.style.marginBottom='10px';
   nt.innerHTML='배송요청시트가 9/30에 멈추면서 시트 자동화가 10월 판매입력을 못 만들었습니다 — 여기서 같은 19열 표를 만듭니다.<br>'+
     '<b>「📋 표 복사」</b> → 이카운트 판매입력 → <b>웹자료올리기</b> 표에 붙여넣기 → 저장한 뒤 <b>「✔ 올린 걸로 표시」</b>를 누르면 다음부터 안 나옵니다.<br>'+
-    '<span style="color:var(--ink-soft);">레디영 = 사방넷 출고 · 레디영 공급가 · 무상(테스터·디피·인플루언서) 제외 / 자사몰·바로팜 = 10월 주문 중 출고된 것 · 실제 주문 금액 / '+
+    '<span style="color:var(--ink-soft);">레디영 = <b>12월 발주부터 발주 메일 등록 즉시(발주일 · 발주 수량)</b> · 나중 사방넷 출고는 같은 건이면 한 번만 · 발주 없는 출고는 출고일 · 레디영 공급가 · 무상(테스터·디피·인플루언서) 제외 / 자사몰·바로팜 = <b>주문 등록 즉시</b> · 출고일(출고 전이면 주문일) · 실제 주문 금액 / '+
     '아쿠아메디 = <b>카톡 발주는 등록 즉시(발주일)</b> + 사방넷 출고 · 같은 건은 한 번만 · 아쿠아메디 공급가 · 샘플 제외 · 거래처는 소속 약국 사업자번호 / 일본라방 = 차수 판매 집계(판매일) · 세트가를 품목으로 나눔 / '+
     '홍콩 = SA 판매 엑셀 · 영세율 · SET 은 구성 품목으로 나눔. 품목코드는 레디영 매출 시트 「레디영_품목표」를 씁니다.</span>';
   wrap.appendChild(nt);
@@ -9182,7 +9255,7 @@ function buildEcountPanel_(){
   const draw=async function(){
     bar.querySelectorAll('button[data-ch]').forEach(function(b){ b.style.cssText=b.dataset.ch===ecView.ch?'background:var(--ink);color:#fff;border-color:var(--ink);':''; });
     body.innerHTML='<div class="hint">만드는 중…</div>';
-    let res;
+    let res; ryVerifyMemo=null;   /* 방금 등록한 발주가 바로 보이게 */
     try{ res=await ecLines_(ecView.ch,ecView.mk); }catch(e){ body.innerHTML='<div class="hint" style="color:var(--warn);">✕ '+e.message+'</div>'; return; }
     last=res;
     /* 거래처 고르기 (2026-10-21) — 이카운트에 미등록 거래처가 있으면 그 줄만 실패합니다(「미등록코드」).
@@ -9220,8 +9293,8 @@ function buildEcountPanel_(){
       if(!canEdit()){ showToast('보기 전용입니다'); return; }
       if(!todo.length) return;
       if(!confirm(todo.length+'줄을 이카운트에 올린 걸로 표시할까요? 다음부터 표에 안 나옵니다.')) return;
-      const at=new Date().toISOString().slice(0,10);
-      todo.forEach(function(o){ D[o.key]=at; });
+      const at=new Date().toISOString().slice(0,10), DT=ecDateOf_();
+      todo.forEach(function(o){ D[o.key]=at; DT[o.key]=o.date; });
       persistLib(); showToast(todo.length+'줄을 올린 걸로 표시했습니다'); draw();
     });
     tools.append(cb,xb,mb);
