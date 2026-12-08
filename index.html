@@ -7096,7 +7096,7 @@ async function sboOrderXlsx(chId,rows,opt){
   if(!rows.length){ showToast('내보낼 발주가 없습니다'); return; }
   let so={rows:[]}; try{ so=await sboLoad(); }catch(e){}
   const codes=sboCodeMap_(so), noCode={}, noZip={};
-  /* opt.ship — 출고희망일을 정해 둔 줄 (레디영 기획세트 초도 출고 12/7 · 12/15) */
+  /* opt.ship — 출고희망일을 정해 둔 줄 (레디영 기획세트 초도 출고 12/7 · 12/14) */
   const ship=opt.ship||sboToday_();
   const aoa=[SBO_ORDER_HEAD.slice()];
   rows.forEach(function(r){
@@ -7736,7 +7736,7 @@ const RY_PROMO_SETS=[
    re:/아이\s*크림.*기획|기획.*아이\s*크림/,
    comps:['유쎄라블 타이트닝샷 600 아이크림 15ml 1','유쎄라블 리프팅샷 900 아이크림 15ml 1','[증정] 리프팅샷 900 아이크림 미니어처 5ml 1','[증정] 유쎄라블 올페이스 텐션 마스크팩 2매'],
    pack:'레디영 PP박스 · 증정 스티커 · 세트 바코드 · READY YOUNG ONLY',
-   first:{date:'2026-12-15',stores:[['명동레디영',30],['명동플래그쉽레디영',30],['명동타운레디영',5],['홍대레디영',10],
+   first:{date:'2026-12-14',stores:[['명동레디영',30],['명동플래그쉽레디영',30],['명동타운레디영',5],['홍대레디영',10],
      ['홍대스트리트레디영(홍대2호점)',10],['성수레디영',20],['강남레디영',30],['두타몰레디영',10],['부산레디영',5],['제주레디영',10]]}}
 ];
 /* 초도 출고 → 사방넷 발주 줄 (2026-12-04)
@@ -7840,7 +7840,7 @@ function buildRyPromoSets_(){
   const fp=foldPanel('🎁 레디영 기획세트 (한정 수량)',right,'setPriceCalc:ryPromoOpen',true);
   const nt=document.createElement('div');nt.className='hint';nt.style.marginBottom='10px';
   nt.innerHTML='레디영 전용 · 세트별 <b>360개, 총 720개</b>를 <b>레디영 본사 발주서 한 장(12/4)</b>으로 사입 — 발주일 기준 <b>12월 매출</b>, 대금은 <b>익월 메라블 정산 금액에 합산</b>해 한 번에 입금 (12/4 레디영 SCM 합의).<br>'+
-    '초도 출고는 10개 매장 — <b>루비알엔 12/7 · 아이크림 12/15</b>, 남는 물량은 에자일 보관. 리오더 = 지점별 5개 단위 출고 요청 발주서(발주 메일) → <b>대금 아님</b>, 출고 요청·확인용. 360개 소진 후엔 신규 발주·결제.<br>'+
+    '초도 출고는 10개 매장 — <b>루비알엔 12/7 · 아이크림 12/14</b>, 남는 물량은 에자일 보관. 리오더 = 지점별 5개 단위 출고 요청 발주서(발주 메일) → <b>대금 아님</b>, 출고 요청·확인용. 360개 소진 후엔 신규 발주·결제.<br>'+
     '<b>남은 수량 = 한정 − (초도 계획 + 리오더 발주, 이미 더 나갔으면 출고)</b>. 출고 후 지점별 송장번호를 레디영에 공유하세요.';
   fp.body.appendChild(nt);
   const grid=document.createElement('div');
