@@ -8586,8 +8586,8 @@ async function ecLines_(ch,mk){
              재무가 WMS 출고조회에서 못 찾았습니다 (2026-11-06) */
           (cand[0].ships=cand[0].ships||[]).push({no:String(r.no||''),v:String(r.v||'')}); }
       });
-    /* 같은 사방넷 주문번호가 또 출고된 것 (2026-12-09 한테라 AQ261204-0504 — 12/4 출고 후 12/7 에 다른 송장으로 한 번 더).
-       발주 수량을 이미 앞 출고가 다 채웠으니 새 매출이 아니라 중복 출고 의심입니다 — 판매입력에서 빼고 알립니다.
+    /* 같은 사방넷 주문번호가 또 출고된 것 (2026-12-09 한테라 AQ261204-0504 — 12/4 에자일이 루비 대신 포어시그널 클렌저를
+       잘못 보내 회수하고 12/7 다른 송장으로 재발송). 발주 수량은 앞 출고가 이미 다 채웠으니 새 매출이 아닙니다 — 판매입력에서 빼고 알립니다.
        (발주를 둘로 나눠 보낸 경우는 발주 잔량이 남아 위에서 흡수되므로 여기 안 걸립니다) */
     const absorbedNo={};
     (so.rows||[]).forEach(function(r){ if(absorbed[r.k]&&r.no) absorbedNo[String(r.no)+'|'+nk(r.i)]={d:String(r.fin||r.d||''),v:String(r.v||'')}; });
@@ -8611,7 +8611,7 @@ async function ecLines_(ch,mk){
       const dupNo=r.no?absorbedNo[String(r.no)+'|'+nk(r.i)]:null;
       if(dupNo&&dupNo.v!==String(r.v||'')){
         skipped.push('⚠ '+r.r+' '+r.i+' ×'+r.q+' '+d.slice(5).replace('-','/')+' — 같은 주문번호 '+r.no+'를 '+dupNo.d.slice(5).replace('-','/')+
-          '에 이미 출고(송장 '+dupNo.v+'). 사방넷 중복 출고 의심 · 매출에서 뺌 — 실제로 두 번 나갔는지 물류에 확인');
+          '에 이미 출고(송장 '+dupNo.v+'). 오출고 재발송·중복 출고로 보고 매출에서 뺌 — 추가 판매면 물류에 확인');
         return; }
       const p=pharmOf(r.r);
       const price=aqPriceOf_(p?p.name:r.r,r.i);
@@ -10262,10 +10262,10 @@ function mallStoreCard_(m){
 }
 function regionBubble_(n){
   const col=n>=100?'#f39c3d':n>=10?'#f3cf45':'#9ed36a';
-  const s=Math.round(30+Math.min(n,150)*0.12);
+  const s=Math.round(40+Math.min(n,100)*0.4);
   return L.divIcon({className:'',iconSize:[s,s],iconAnchor:[s/2,s/2],
     html:'<div style="width:'+s+'px;height:'+s+'px;border-radius:50%;background:'+col+';box-shadow:0 0 0 6px '+col+'66;'+
-      'display:flex;align-items:center;justify-content:center;font:800 13px/1 Pretendard,system-ui,sans-serif;color:#333;cursor:pointer;">'+n+'</div>'});
+      'display:flex;align-items:center;justify-content:center;font:800 15px/1 Pretendard,system-ui,sans-serif;color:#333;cursor:pointer;">'+n+'</div>'});
 }
 function buildMallStoreButtons(){
   const list=mallStores();
@@ -10279,7 +10279,8 @@ function buildMallStoreButtons(){
     wrap.appendChild(e);return wrap;
   }
   const nt=document.createElement('div');nt.className='hint';nt.style.marginBottom='10px';
-  nt.innerHTML='지도의 숫자 동그라미는 <b>지역별 약국 수</b>, <span style="color:#d93025;font-weight:800;">●</span> 빨간 점은 <b>레디영 지점</b>(지역을 고르면 2km 반경 점선)입니다. 누르면 그 지역 약국이 아래에 펼쳐지고, 약국을 누르면 <b>주문 내역 · 사업자 정보 · 첨부 서류 · 2km 판정</b>을 봅니다.';
+  nt.innerHTML='멀리 보면 <b>지역별 약국 수</b>만, <b>＋로 확대</b>하면 약국마다 점(<span style="color:#c99a06;font-weight:800;">●</span> 소속 약국 · '+
+    '<span style="color:#d93025;font-weight:800;">●</span> 레디영 지점, 점선 = 2km)이 보입니다. 동그라미나 지역 칩을 누르면 그 지역 약국이 아래에 펼쳐집니다.';
   wrap.appendChild(nt);
 
   const M=list.map(mallStoreMeta_);
@@ -10287,15 +10288,61 @@ function buildMallStoreButtons(){
   M.forEach(m=>{ (regions[m.sido]=regions[m.sido]||[]).push(m); });
   const order=Object.keys(regions).sort((a,b)=>regions[b].length-regions[a].length||a.localeCompare(b,'ko'));
   if(mallRegionSel&&!regions[mallRegionSel]) mallRegionSel='';
+  const SITES=((lib.geo&&lib.geo.sites)||[]).filter(function(s){ return typeof s.lat==='number'; });
 
-  const chips=document.createElement('div');chips.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;';
-  wrap.appendChild(chips);
+  /* 위 줄: 지역 칩(왼쪽) + 보기 방식(오른쪽) */
+  const bar=document.createElement('div');
+  bar.style.cssText='display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;';
+  const chips=document.createElement('div');chips.style.cssText='display:flex;flex-wrap:wrap;gap:6px;';
+  const modes=document.createElement('div');
+  modes.style.cssText='display:inline-flex;border:1.5px solid var(--line);border-radius:999px;overflow:hidden;';
+  bar.append(chips,modes);wrap.appendChild(bar);
   const mapEl=document.createElement('div');
-  mapEl.style.cssText='height:380px;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px;background:#eef3f6;position:relative;z-index:0;';
+  mapEl.style.cssText='height:400px;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px;background:#f4f6f8;position:relative;z-index:0;';
   wrap.appendChild(mapEl);
   const lst=document.createElement('div');wrap.appendChild(lst);
 
-  let map=null, layer=null;
+  /* 🎨 그래픽 = 시·도 경계만 그린 단순한 그림 / 🗺 지도 = 실제 지도(OpenStreetMap) — 고른 방식은 이 PC에 기억 (2026-12-09 유저 요청) */
+  const MODE_KEY='setPriceCalc:mallMapMode';
+  let mode=localStorage.getItem(MODE_KEY)==='map'?'map':'graphic';
+  const DETAIL_Z=10;     /* 이만큼 다가가면 약국마다 점, 그보다 멀면 지역 동그라미 */
+  let map=null, layer=null, base=null;
+
+  function drawModes(){
+    modes.innerHTML='';
+    [['graphic','🎨 그래픽'],['map','🗺 지도']].forEach(function(x){
+      const b=document.createElement('button');b.type='button';
+      const on=(mode===x[0]);
+      b.style.cssText='border:0;padding:5px 14px;font:700 12.5px/1.2 inherit;font-family:inherit;cursor:pointer;'+
+        (on?'background:var(--accent);color:#fff;':'background:#fff;color:var(--ink-soft);');
+      b.textContent=x[1];
+      b.addEventListener('click',function(){ if(mode===x[0]) return; mode=x[0]; localStorage.setItem(MODE_KEY,mode); drawModes(); setBase(); });
+      modes.appendChild(b);
+    });
+  }
+  /* 그래픽 = 외부 바탕지도 없이 시·도 경계만 그린 단순한 그림(korea-sido.json, 통계청 2013 경계 간소화본) */
+  const SIDO_CODE={'11':'서울','21':'부산','22':'대구','23':'인천','24':'광주','25':'대전','26':'울산','29':'세종','31':'경기','32':'강원',
+    '33':'충북','34':'충남','35':'전북','36':'전남','37':'경북','38':'경남','39':'제주'};
+  function setBase(){
+    if(!map) return;
+    if(base){ base.remove(); base=null; }
+    if(mode==='map'){
+      mapEl.style.background='#eef3f6';
+      base=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(map);
+      return;
+    }
+    mapEl.style.background='#dceaf5';
+    window._koreaSidoP=window._koreaSidoP||fetch('korea-sido.json').then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); });
+    const want=mode;
+    window._koreaSidoP.then(function(gj){
+      if(!map||mode!==want||base) return;
+      base=L.geoJSON(gj,{interactive:false,style:function(f){
+        const has=!!regions[SIDO_CODE[f.properties.code]];
+        return {color:'#9fb0c4',weight:1,fillColor:has?'#fff4cf':'#ffffff',fillOpacity:1};
+      }}).addTo(map);
+      base.bringToBack();
+    }).catch(function(){ window._koreaSidoP=null; });
+  }
   function drawChips(){
     chips.innerHTML='';
     const mk=function(key,label,n){
@@ -10326,51 +10373,60 @@ function buildMallStoreButtons(){
       lst.appendChild(g);
     });
   }
-  function drawMap(fit){
+  /* 지금 확대 정도에 맞춰 그립니다 — 멀면 지역 동그라미만, 가까우면 점 */
+  function renderLayer(){
     if(!map) return;
     if(layer) layer.remove();
     layer=L.layerGroup().addTo(map);
-    const pts=[];
-    /* 레디영 지점 = 빨간 동그라미 (2026-12-09 유저 요청). 지역을 골라 다가가면 2km 규약 반경도 옅게 그립니다 */
-    ((lib.geo&&lib.geo.sites)||[]).filter(function(s){ return typeof s.lat==='number'; }).forEach(function(s){
-      if(mallRegionSel) L.circle([s.lat,s.lng],{radius:GEO_RADIUS_M,color:'#d93025',weight:1.5,opacity:.7,dashArray:'5 5',fillColor:'#d93025',fillOpacity:.07,interactive:false}).addTo(layer);
-      L.circleMarker([s.lat,s.lng],{radius:mallRegionSel?8:6,color:'#fff',weight:2,fillColor:'#d93025',fillOpacity:1}).addTo(layer)
-        .bindTooltip('레디영 '+s.name,{direction:'top'});
-      /* 고른 지역의 레디영 지점도 화면에 들어오게 (부산 = 남포동 부산점) */
-      if(mallRegionSel&&addrRegion_(s.addr).sido===mallRegionSel) pts.push([s.lat,s.lng]);
-    });
-    if(!mallRegionSel){
+    if(map.getZoom()<DETAIL_Z){
       order.forEach(k=>{
         const g=regions[k].filter(m=>m.geo); if(!g.length) return;
         const lat=g.reduce((s,m)=>s+m.geo.lat,0)/g.length, lng=g.reduce((s,m)=>s+m.geo.lng,0)/g.length;
         L.marker([lat,lng],{icon:regionBubble_(regions[k].length)}).addTo(layer)
-          .bindTooltip(k+' '+regions[k].length+'곳',{direction:'top'})
+          .bindTooltip(k+' 소속 약국 '+regions[k].length+'곳',{direction:'top'})
           .on('click',()=>{ mallRegionSel=k; drawAll(true); });
       });
-    } else {
-      regions[mallRegionSel].filter(m=>m.geo).forEach(m=>{
-        L.circleMarker([m.geo.lat,m.geo.lng],{radius:8,color:'#1b2a4a',weight:2,fillColor:'#f3cf45',fillOpacity:.95}).addTo(layer)
-          .bindTooltip(m.name,{direction:'top'})
-          .on('click',()=>openMallStore(m.name));
-        pts.push([m.geo.lat,m.geo.lng]);
-      });
+      return;
     }
-    if(fit){
-      if(!mallRegionSel) map.setView([36.3,127.8],7);
-      else if(pts.length) map.fitBounds(pts,{padding:[40,40],maxZoom:15});
-    }
+    SITES.forEach(function(s){
+      L.circle([s.lat,s.lng],{radius:GEO_RADIUS_M,color:'#d93025',weight:1.5,opacity:.7,dashArray:'5 5',fillColor:'#d93025',fillOpacity:.07,interactive:false}).addTo(layer);
+      L.circleMarker([s.lat,s.lng],{radius:8,color:'#fff',weight:2,fillColor:'#d93025',fillOpacity:1}).addTo(layer)
+        .bindTooltip('레디영 '+s.name,{direction:'top'});
+    });
+    M.filter(m=>m.geo).forEach(m=>{
+      L.circleMarker([m.geo.lat,m.geo.lng],{radius:8,color:'#1b2a4a',weight:2,fillColor:'#f3cf45',fillOpacity:.95}).addTo(layer)
+        .bindTooltip(m.name,{direction:'top'})
+        .on('click',()=>openMallStore(m.name));
+    });
   }
-  function drawAll(fit){ drawChips(); drawList(); drawMap(fit); }
-  drawChips(); drawList();
+  function fitView(){
+    if(!map) return;
+    if(!mallRegionSel){ map.setView([36.3,127.8],7); return; }
+    const pts=regions[mallRegionSel].filter(m=>m.geo).map(m=>[m.geo.lat,m.geo.lng]);
+    /* 고른 지역의 레디영 지점도 화면에 들어오게 (부산 = 남포동 부산점) */
+    SITES.forEach(function(s){ if(addrRegion_(s.addr).sido===mallRegionSel) pts.push([s.lat,s.lng]); });
+    if(pts.length){ map.fitBounds(pts,{padding:[40,40],maxZoom:14,animate:false}); if(map.getZoom()<DETAIL_Z) map.setZoom(DETAIL_Z,{animate:false}); }
+  }
+  function drawAll(fit){ drawChips(); drawList(); if(fit) fitView(); renderLayer(); }
+  drawModes(); drawChips(); drawList();
 
   loadLeaflet_().then(function(){
     /* 접힌 칸 안에서 만들어지면 크기가 0 — 보일 때마다 다시 잽니다 */
     const start=function(){
       if(map||!mapEl.isConnected) return;
-      map=L.map(mapEl,{scrollWheelZoom:false}).setView([36.3,127.8],7);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-        {maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(map);
-      drawMap(true);
+      map=L.map(mapEl,{scrollWheelZoom:false,minZoom:6}).setView([36.3,127.8],7);
+      /* 전국 보기 단추 — 확대·축소(＋/−) 바로 아래 */
+      const Home=L.Control.extend({options:{position:'topleft'},onAdd:function(){
+        const d=L.DomUtil.create('div','leaflet-bar');
+        const a=L.DomUtil.create('a','',d);a.href='#';a.title='전국 보기';a.innerHTML='⌂';
+        a.style.cssText='font-size:16px;line-height:30px;text-align:center;';
+        L.DomEvent.on(a,'click',function(e){ L.DomEvent.preventDefault(e); mallRegionSel=''; drawAll(true); });
+        L.DomEvent.disableClickPropagation(d);
+        return d; }});
+      map.addControl(new Home());
+      setBase();
+      map.on('zoomend',renderLayer);
+      fitView(); renderLayer();
       if(window.ResizeObserver) new ResizeObserver(function(){ if(map) map.invalidateSize(); }).observe(mapEl);
     };
     let tries=0;
