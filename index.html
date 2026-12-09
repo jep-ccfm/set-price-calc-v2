@@ -16957,17 +16957,28 @@ async function homeMapPoints_(){
   return {pts:pts,need:need};
 }
 /* 지역 동그라미 — 테두리를 채널 비율대로 칠합니다 */
-function homeBubble_(cnt){
+/* 권역을 누르면 시·도별로 나눠 보여 줄 때 동그라미 자리 (시·도 한가운데쯤 고정 — 경기는 서울과 안 겹치게 남동쪽) */
+const HOME_SIDO_AT_={'서울':[37.56,126.98],'인천':[37.45,126.62],'경기':[37.22,127.35],'강원':[37.75,128.3],
+  '대전':[36.35,127.38],'세종':[36.6,127.22],'충북':[36.8,127.75],'충남':[36.5,126.8],
+  '대구':[35.87,128.6],'경북':[36.4,128.9],'광주':[35.16,126.85],'전북':[35.75,127.15],'전남':[34.85,126.95],
+  '부산':[35.16,129.06],'울산':[35.55,129.3],'경남':[35.3,128.25],'제주':[33.4,126.55]};
+function homeBubble_(cnt,label){
   const tot=HOME_MAP_CH_.reduce(function(s,c){ return s+(cnt[c.k]||0); },0);
   const s=Math.round(44+Math.min(tot,100)*0.35);
   let acc=0; const stops=[];
   HOME_MAP_CH_.forEach(function(c){ const n=cnt[c.k]||0; if(!n) return;
     const a=acc/tot*360, b=(acc+n)/tot*360; stops.push(c.col+' '+a+'deg '+b+'deg'); acc+=n; });
-  return L.divIcon({className:'',iconSize:[s,s],iconAnchor:[s/2,s/2],
-    html:'<div style="width:'+s+'px;height:'+s+'px;border-radius:50%;background:conic-gradient('+stops.join(',')+');'+
+  const ring='<div style="width:'+s+'px;height:'+s+'px;border-radius:50%;background:conic-gradient('+stops.join(',')+');'+
       'box-shadow:0 2px 6px rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;cursor:pointer;">'+
       '<div style="width:'+(s-14)+'px;height:'+(s-14)+'px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;'+
-      'font:800 15px/1 Pretendard,system-ui,sans-serif;color:#1b2a4a;">'+tot+'</div></div>'});
+      'font:800 15px/1 Pretendard,system-ui,sans-serif;color:#1b2a4a;">'+tot+'</div></div>';
+  if(!label) return L.divIcon({className:'',iconSize:[s,s],iconAnchor:[s/2,s/2],html:ring});
+  /* 이름표를 동그라미 밑에 — 「서울 37」 */
+  const w=Math.max(s,90);
+  return L.divIcon({className:'',iconSize:[w,s+24],iconAnchor:[w/2,s/2],
+    html:'<div style="display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;">'+ring+
+      '<div style="background:#1b2a4a;color:#fff;border-radius:999px;padding:2px 9px;font:800 12px/1.3 Pretendard,system-ui,sans-serif;white-space:nowrap;">'+
+      label+' '+tot+'</div></div>'});
 }
 function buildHomeMap_(){
   const wrap=document.createElement('section');
@@ -16985,13 +16996,20 @@ function buildHomeMap_(){
   mapEl.style.cssText='height:460px;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:#dceaf5;position:relative;z-index:0;';
   wrap.appendChild(mapEl);
   const foot=document.createElement('div');foot.className='hint';foot.style.marginTop='8px';
-  foot.textContent='멀리 보면 권역마다 동그라미 하나(테두리 색 = 채널 비율, 가운데 = 곳 수 · 올려 두면 채널별 수), ＋로 확대하면 거래처마다 점이 나옵니다. 위 색 칩을 누르면 그 채널을 끄고 켭니다. 점을 누르면 그 채널로 갑니다.';
+  foot.textContent='멀리 보면 권역마다 동그라미 하나(테두리 색 = 채널 비율, 가운데 = 곳 수 · 올려 두면 채널별 수). 권역을 누르면 시·도별(서울·인천·경기 …)로, 시·도를 누르면 거래처마다 점이 나옵니다. 위 색 칩을 누르면 그 채널을 끄고 켭니다. 점을 누르면 그 채널로 갑니다.';
   wrap.appendChild(foot);
 
   const MODE_KEY='setPriceCalc:mallMapMode';
   let mode=localStorage.getItem(MODE_KEY)==='map'?'map':'graphic';
-  const DETAIL_Z=10;
+  /* 줌 단계: 8 미만 = 권역 · 8~11 = 시·도(「서울 37」) · 11 이상 = 거래처 점 */
+  const SIDO_Z=8, DETAIL_Z=11;
   let map=null, layer=null, base=null, P=[];
+  const fitTo=function(ps,lo,hi){
+    map.fitBounds(ps.map(function(p){ return [p.lat,p.lng]; }),{padding:[50,50],maxZoom:hi,animate:false});
+    if(map.getZoom()<lo) map.setZoom(lo,{animate:false});
+  };
+  const tipOf=function(k,ps,cnt){ return '<b>'+k+'</b> '+ps.length+'곳<br>'+HOME_MAP_CH_.filter(function(c){ return cnt[c.k]; })
+    .map(function(c){ return '<span style="color:'+c.col+';">●</span> '+c.label+' '+cnt[c.k]; }).join('<br>'); };
   const vis=function(){ return P.filter(function(p){ return !homeMapOff_[p.ch]; }); };
 
   function drawModes(){
@@ -17042,19 +17060,32 @@ function buildHomeMap_(){
     if(layer) layer.remove();
     layer=L.layerGroup().addTo(map);
     const V=vis();
-    if(map.getZoom()<DETAIL_Z){
+    const zm=map.getZoom();
+    if(zm>=SIDO_Z&&zm<DETAIL_Z){
+      const g={};
+      V.forEach(function(p){ const k=p.sido||'기타'; (g[k]=g[k]||[]).push(p); });
+      Object.keys(g).forEach(function(k){
+        const ps=g[k], cnt={};
+        ps.forEach(function(p){ cnt[p.ch]=(cnt[p.ch]||0)+1; });
+        const at=HOME_SIDO_AT_[k]||[ps.reduce(function(s,p){ return s+p.lat; },0)/ps.length, ps.reduce(function(s,p){ return s+p.lng; },0)/ps.length];
+        L.marker(at,{icon:homeBubble_(cnt,k)}).addTo(layer).bindTooltip(tipOf(k,ps,cnt),{direction:'top'})
+          .on('click',function(){ fitTo(ps,DETAIL_Z,14); });
+      });
+      return;
+    }
+    if(zm<SIDO_Z){
       const g={};
       V.forEach(function(p){ const z=homeZoneOf_(p.sido); const k=z?z.k:(p.sido||'기타'); (g[k]=g[k]||[]).push(p); });
       Object.keys(g).forEach(function(k){
         const ps=g[k], cnt={}, z=HOME_ZONES_.filter(function(x){ return x.k===k; })[0];
         ps.forEach(function(p){ cnt[p.ch]=(cnt[p.ch]||0)+1; });
         const lat=z?z.at[0]:ps.reduce(function(s,p){ return s+p.lat; },0)/ps.length, lng=z?z.at[1]:ps.reduce(function(s,p){ return s+p.lng; },0)/ps.length;
-        const tip='<b>'+k+'</b> '+ps.length+'곳<br>'+HOME_MAP_CH_.filter(function(c){ return cnt[c.k]; })
-          .map(function(c){ return '<span style="color:'+c.col+';">●</span> '+c.label+' '+cnt[c.k]; }).join('<br>');
-        L.marker([lat,lng],{icon:homeBubble_(cnt)}).addTo(layer).bindTooltip(tip,{direction:'top'})
+        L.marker([lat,lng],{icon:homeBubble_(cnt)}).addTo(layer).bindTooltip(tipOf(k,ps,cnt),{direction:'top'})
           .on('click',function(){
-            map.fitBounds(ps.map(function(p){ return [p.lat,p.lng]; }),{padding:[40,40],maxZoom:14,animate:false});
-            if(map.getZoom()<DETAIL_Z) map.setZoom(DETAIL_Z,{animate:false});
+            /* 시·도가 여럿인 권역(수도권 등)은 시·도별 동그라미로, 하나뿐이면(강원·제주) 바로 점으로 */
+            const sd={}; ps.forEach(function(p){ sd[p.sido]=1; });
+            if(Object.keys(sd).length>1){ fitTo(ps,SIDO_Z,DETAIL_Z-0.25); if(map.getZoom()>=DETAIL_Z) map.setZoom(DETAIL_Z-0.25,{animate:false}); }
+            else fitTo(ps,DETAIL_Z,14);
           });
       });
       return;
