@@ -5883,6 +5883,39 @@ function unmergeStore(from){
   });
   return back;
 }
+/* 약국 이름 바꾸기 (2026-12-09 — 「베러미약국」→「해운대 베러미약국」처럼 지점을 구분해야 할 때)
+   자사몰 약국 이름은 주문에 적힌 이름에서 나옵니다. 사업자 정보의 「상호」를 고쳐도 카드 이름은 그대로라
+   합치기와 같은 길(mergeStores)로 거래·발주·약국 정보·가입 심사를 새 이름으로 옮깁니다.
+   별칭이 남으므로 앞으로 옛 이름으로 들어오는 주문도 새 이름으로 잡히고, 「합쳐둔 약국 이름」에서 해제하면 되돌아갑니다. */
+function renameMallStore(oldName,newName){
+  const nn=String(newName||'').trim();
+  if(!nn||storeKey_(nn)===storeKey_(oldName)) return null;
+  /* 주문이 없어도 가입 심사·약국 정보에만 있는 약국(예: 서면베러미약국)과 겹치면 두 곳이 섞입니다 */
+  const taken=mallStores().concat((lib.applicants||[]).map(function(a){ return a.name; }),Object.keys(lib.storeInfo||{}));
+  const clash=taken.filter(function(s){ return storeKey_(s)===storeKey_(nn)&&storeKey_(s)!==storeKey_(oldName); })[0];
+  if(clash) return {clash:clash};
+  const r=mergeStores([oldName],nn);
+  /* 예전에 이 약국으로 합쳐 둔 기록도 새 이름을 가리키게 */
+  storeMergedOf().forEach(function(m){ if(storeKey_(m.to)===storeKey_(oldName)) m.to=nn; });
+  return r;
+}
+function askRenameMallStore(name){
+  if(!canEdit()){ showToast('보기 전용입니다 — 수정 권한이 없습니다'); return; }
+  const info=storeInfoOf(name);
+  const sug=String(info.biz||'').trim();
+  openModal({title:'약국 이름 바꾸기',
+    desc:'「'+name+'」의 거래·발주·약국 정보·서류를 새 이름으로 옮깁니다. 옛 이름으로 들어오는 주문도 새 이름으로 잡힙니다.',
+    value:(sug&&storeKey_(sug)!==storeKey_(name))?sug:name, confirmText:'바꾸기',
+    onConfirm:function(v){
+      const r=renameMallStore(name,v);
+      if(!r){ showToast('이름이 같습니다'); return; }
+      if(r.clash){ showToast('「'+r.clash+'」은(는) 이미 있는 약국입니다 — 합치려면 「같은 약국 합치기」를 쓰세요'); return; }
+      persistLib();
+      showToast('「'+name+'」 → 「'+String(v).trim()+'」 — 거래 '+r.docs+' · 발주 '+r.orders+'건 옮김');
+      if(mallActive&&storeKey_(mallActive)===storeKey_(name)) mallActive=String(v).trim();
+      refreshCurrentView();
+    }});
+}
 function storeInfoOf(name){
   lib.storeInfo=lib.storeInfo||{};
   lib.storeInfo[name]=lib.storeInfo[name]||{};
@@ -10156,6 +10189,74 @@ function buildStoreMerge(){
   }
   return wrap;
 }
+/* ---------- 자사몰 소속 약국 — 지도 (2026-12-09) ----------
+   약국이 늘어 카드만 늘어놓으면 찾기 어려워서, 시·도로 먼저 묶어 지도 위에 몇 곳인지 동그라미로 보여줍니다.
+   동그라미(또는 위 지역 칩)를 누르면 그 지역으로 다가가 약국마다 핀을 찍고, 아래에 그 지역 약국을 시·군·구별로 늘어놓습니다.
+   좌표는 2km 판정 때 받아 둔 lib.geo.checks 를 씁니다 (주소 → 좌표). 좌표가 없는 약국은 목록에만 나옵니다.
+   지도는 Leaflet + OpenStreetMap — 처음 열 때만 불러옵니다. */
+let mallRegionSel='';
+function loadLeaflet_(){
+  if(window.L&&window.L.map) return Promise.resolve();
+  if(window._leafletP) return window._leafletP;
+  window._leafletP=new Promise(function(ok,no){
+    const css=document.createElement('link');css.rel='stylesheet';
+    css.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';document.head.appendChild(css);
+    const s=document.createElement('script');s.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    s.onload=function(){ ok(); };
+    s.onerror=function(){ window._leafletP=null; no(new Error('지도 라이브러리를 못 불러왔습니다')); };
+    document.head.appendChild(s);
+  });
+  return window._leafletP;
+}
+/* 주소 → {sido, sgg}. 좌표를 받을 때 나온 정식 주소(formatted)가 있으면 그걸 먼저 씁니다 */
+function addrRegion_(a){
+  let t=String(a||'').replace(/^\[\d{5}\]\s*/,'').trim();
+  let sido='';
+  for(let i=0;i<SIDO_SHORT.length;i++){
+    if(SIDO_SHORT[i][0].test(t)){ sido=SIDO_SHORT[i][1]; t=t.replace(SIDO_SHORT[i][0],'').trim(); break; }
+  }
+  const sgg=(t.split(/\s+/)[0]||'').replace(/,/g,'');
+  return {sido:sido||'기타', sgg:sgg};
+}
+function mallStoreMeta_(name){
+  const rows=mallOrderRows(name,true);   /* 카드는 지나간 주문까지 다 셉니다 */
+  const ap=(lib.applicants||[]).filter(a=>storeKey_(a.name)===storeKey_(name))[0];
+  const addr=(rows[0]&&rows[0].addr)||(ap&&ap.addr)||'';
+  const C=(lib.geo&&lib.geo.checks)||{};
+  const a2=String(addr).replace(/^\[\d{5}\]\s*/,'').trim();
+  const c=C[a2]||C[addr]||C[addrCore(a2)];
+  const geo=(c&&typeof c.lat==='number')?{lat:c.lat,lng:c.lng}:null;
+  const reg=addrRegion_((c&&c.formatted)||addr);
+  return {name:name,rows:rows,ap:ap,addr:addr,geo:geo,sido:reg.sido,sgg:reg.sgg};
+}
+function mallStoreCard_(m){
+  const info=storeInfoOf(m.name);
+  const nFile=m.ap?((m.ap.files||[]).length):0;
+  const b=document.createElement('button');b.type='button';
+  b.style.cssText='text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:12px;'+
+    'padding:14px 16px;cursor:pointer;font-family:inherit;transition:border-color .12s,box-shadow .12s;';
+  b.addEventListener('mouseenter',()=>{b.style.borderColor='var(--accent)';b.style.boxShadow='0 4px 14px rgba(27,42,74,.09)';});
+  b.addEventListener('mouseleave',()=>{b.style.borderColor='var(--line)';b.style.boxShadow='none';});
+  const t=document.createElement('div');t.style.cssText='font-size:14px;font-weight:800;margin-bottom:5px;';
+  t.textContent='💊 '+m.name;
+  const d=document.createElement('div');d.style.cssText='font-size:12.5px;color:var(--ink-soft);line-height:1.6;';
+  d.appendChild(document.createTextNode(m.addr||'주소 미확인'));
+  d.appendChild(document.createElement('br'));
+  const s=document.createElement('span');
+  s.innerHTML='주문 <b>'+m.rows.length+'</b>줄 · 서류 <b>'+nFile+'</b>건'+
+    (String(info.bizNo||'').trim()?'':' · <span style="color:var(--warn);">사업자 정보 미입력</span>');
+  d.appendChild(s);
+  b.append(t,d);
+  b.addEventListener('click',()=>openMallStore(m.name));
+  return b;
+}
+function regionBubble_(n){
+  const col=n>=100?'#f39c3d':n>=10?'#f3cf45':'#9ed36a';
+  const s=Math.round(30+Math.min(n,150)*0.12);
+  return L.divIcon({className:'',iconSize:[s,s],iconAnchor:[s/2,s/2],
+    html:'<div style="width:'+s+'px;height:'+s+'px;border-radius:50%;background:'+col+';box-shadow:0 0 0 6px '+col+'66;'+
+      'display:flex;align-items:center;justify-content:center;font:800 13px/1 Pretendard,system-ui,sans-serif;color:#333;cursor:pointer;">'+n+'</div>'});
+}
 function buildMallStoreButtons(){
   const list=mallStores();
   const wrap=document.createElement('div');
@@ -10168,29 +10269,98 @@ function buildMallStoreButtons(){
     wrap.appendChild(e);return wrap;
   }
   const nt=document.createElement('div');nt.className='hint';nt.style.marginBottom='10px';
-  nt.innerHTML='약국을 누르면 <b>주문 내역 · 사업자 정보 · 첨부 서류 · 2km 판정</b>을 한 화면에서 봅니다.';
+  nt.innerHTML='지도의 동그라미는 <b>지역별 약국 수</b>입니다. 누르면 그 지역 약국이 아래에 펼쳐지고, 약국을 누르면 <b>주문 내역 · 사업자 정보 · 첨부 서류 · 2km 판정</b>을 봅니다.';
   wrap.appendChild(nt);
-  const g=document.createElement('div');
-  g.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin-bottom:18px;';
-  list.forEach(name=>{
-    const info=storeInfoOf(name);
-    const rows=mallOrderRows(name,true);   /* 카드는 지나간 주문까지 다 셉니다 */
-    const ap=(lib.applicants||[]).filter(a=>storeKey_(a.name)===storeKey_(name))[0];
-    const nFile=ap?((ap.files||[]).length):0;
-    const addr=(rows[0]&&rows[0].addr)||(ap&&ap.addr)||'';
-    const b=document.createElement('button');b.type='button';
-    b.style.cssText='text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:12px;'+
-      'padding:14px 16px;cursor:pointer;font-family:inherit;transition:border-color .12s,box-shadow .12s;';
-    b.addEventListener('mouseenter',()=>{b.style.borderColor='var(--accent)';b.style.boxShadow='0 4px 14px rgba(27,42,74,.09)';});
-    b.addEventListener('mouseleave',()=>{b.style.borderColor='var(--line)';b.style.boxShadow='none';});
-    b.innerHTML='<div style="font-size:14px;font-weight:800;margin-bottom:5px;">💊 '+name+'</div>'+
-      '<div style="font-size:12.5px;color:var(--ink-soft);line-height:1.6;">'+
-      (addr||'주소 미확인')+'<br>주문 <b>'+rows.length+'</b>줄 · 서류 <b>'+nFile+'</b>건'+
-      (String(info.bizNo||'').trim()?'':' · <span style="color:var(--warn);">사업자 정보 미입력</span>')+'</div>';
-    b.addEventListener('click',()=>openMallStore(name));
-    g.appendChild(b);
+
+  const M=list.map(mallStoreMeta_);
+  const regions={};
+  M.forEach(m=>{ (regions[m.sido]=regions[m.sido]||[]).push(m); });
+  const order=Object.keys(regions).sort((a,b)=>regions[b].length-regions[a].length||a.localeCompare(b,'ko'));
+  if(mallRegionSel&&!regions[mallRegionSel]) mallRegionSel='';
+
+  const chips=document.createElement('div');chips.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;';
+  wrap.appendChild(chips);
+  const mapEl=document.createElement('div');
+  mapEl.style.cssText='height:380px;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px;background:#eef3f6;position:relative;z-index:0;';
+  wrap.appendChild(mapEl);
+  const lst=document.createElement('div');wrap.appendChild(lst);
+
+  let map=null, layer=null;
+  function drawChips(){
+    chips.innerHTML='';
+    const mk=function(key,label,n){
+      const b=document.createElement('button');b.type='button';b.className='icon-btn';
+      const on=(mallRegionSel===key);
+      b.style.borderRadius='999px';b.style.padding='4px 12px';
+      if(on){ b.style.background='var(--accent)';b.style.color='#fff';b.style.borderColor='var(--accent)'; }
+      b.textContent=label+' '+n;
+      b.addEventListener('click',()=>{ mallRegionSel=key; drawAll(true); });
+      chips.appendChild(b);
+    };
+    mk('','전체',M.length);
+    order.forEach(k=>mk(k,k,regions[k].length));
+  }
+  function drawList(){
+    lst.innerHTML='';
+    const sel=mallRegionSel?regions[mallRegionSel]:M;
+    const groups={};
+    sel.forEach(m=>{ const k=mallRegionSel?(m.sgg||'기타'):m.sido; (groups[k]=groups[k]||[]).push(m); });
+    Object.keys(groups).sort((a,b)=>groups[b].length-groups[a].length||a.localeCompare(b,'ko')).forEach(k=>{
+      const gh=document.createElement('div');
+      gh.style.cssText='font-size:12.5px;font-weight:800;color:var(--ink-soft);margin:6px 0 6px;';
+      gh.textContent=(mallRegionSel?mallRegionSel+' ':'')+k+' · '+groups[k].length+'곳';
+      lst.appendChild(gh);
+      const g=document.createElement('div');
+      g.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin-bottom:14px;';
+      groups[k].sort((a,b)=>a.name.localeCompare(b.name,'ko')).forEach(m=>g.appendChild(mallStoreCard_(m)));
+      lst.appendChild(g);
+    });
+  }
+  function drawMap(fit){
+    if(!map) return;
+    if(layer) layer.remove();
+    layer=L.layerGroup().addTo(map);
+    const pts=[];
+    if(!mallRegionSel){
+      order.forEach(k=>{
+        const g=regions[k].filter(m=>m.geo); if(!g.length) return;
+        const lat=g.reduce((s,m)=>s+m.geo.lat,0)/g.length, lng=g.reduce((s,m)=>s+m.geo.lng,0)/g.length;
+        L.marker([lat,lng],{icon:regionBubble_(regions[k].length)}).addTo(layer)
+          .bindTooltip(k+' '+regions[k].length+'곳',{direction:'top'})
+          .on('click',()=>{ mallRegionSel=k; drawAll(true); });
+      });
+    } else {
+      regions[mallRegionSel].filter(m=>m.geo).forEach(m=>{
+        L.circleMarker([m.geo.lat,m.geo.lng],{radius:8,color:'#1b2a4a',weight:2,fillColor:'#f3cf45',fillOpacity:.95}).addTo(layer)
+          .bindTooltip(m.name,{direction:'top'})
+          .on('click',()=>openMallStore(m.name));
+        pts.push([m.geo.lat,m.geo.lng]);
+      });
+    }
+    if(fit){
+      if(!mallRegionSel) map.setView([36.3,127.8],7);
+      else if(pts.length) map.fitBounds(pts,{padding:[40,40],maxZoom:15});
+    }
+  }
+  function drawAll(fit){ drawChips(); drawList(); drawMap(fit); }
+  drawChips(); drawList();
+
+  loadLeaflet_().then(function(){
+    /* 접힌 칸 안에서 만들어지면 크기가 0 — 보일 때마다 다시 잽니다 */
+    const start=function(){
+      if(map||!mapEl.isConnected) return;
+      map=L.map(mapEl,{scrollWheelZoom:false}).setView([36.3,127.8],7);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+        {maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(map);
+      drawMap(true);
+      if(window.ResizeObserver) new ResizeObserver(function(){ if(map) map.invalidateSize(); }).observe(mapEl);
+    };
+    let tries=0;
+    (function wait(){ if(mapEl.isConnected) start(); else if(++tries<50) setTimeout(wait,100); })();
+  }).catch(function(){
+    mapEl.style.height='auto';
+    mapEl.innerHTML='<div class="hint" style="padding:12px;">지도를 못 불러왔습니다 (인터넷 확인). 아래 목록은 그대로 쓸 수 있습니다.</div>';
   });
-  wrap.appendChild(g);
   return wrap;
 }
 
@@ -10215,10 +10385,26 @@ function buildStoreInfoForm(name){
     const i=document.createElement('input');i.className='cell-input';
     i.value=info[f.k]||'';i.placeholder=f.label;
     i.style.cssText='width:100%;box-sizing:border-box;padding:7px 8px;';
-    i.addEventListener('change',()=>{ info[f.k]=i.value.trim();persistLib();showToast(name+' 저장'); });
+    i.addEventListener('change',()=>{ info[f.k]=i.value.trim();persistLib();showToast(name+' 저장');
+      if(f.k==='biz') showBizRename(); });
     cell.append(lb,i);g.appendChild(cell);
   });
   wrap.appendChild(g);
+  /* 상호를 약국 이름과 다르게 적었으면 — 카드 이름은 주문에 적힌 이름이라 따로 바꿔야 합니다 */
+  const rn=document.createElement('div');rn.className='hint';rn.style.margin='-6px 0 14px';
+  function showBizRename(){
+    const b=String(info.biz||'').trim();
+    rn.innerHTML='';
+    if(!b||storeKey_(b)===storeKey_(name)){ rn.style.display='none'; return; }
+    rn.style.display='';
+    rn.appendChild(document.createTextNode('상호(「'+b+'」)가 약국 이름(「'+name+'」)과 다릅니다. 화면·장부의 약국 이름은 상호를 고쳐도 그대로입니다. '));
+    const bt=document.createElement('button');bt.className='icon-btn';bt.type='button';
+    bt.textContent='「'+b+'」로 약국 이름 바꾸기';
+    bt.addEventListener('click',()=>askRenameMallStore(name));
+    rn.appendChild(bt);
+  }
+  showBizRename();
+  wrap.appendChild(rn);
   return wrap;
 }
 /* ---------- 레디영 매출 시트 rawdata 가져오기 ----------
@@ -12340,7 +12526,12 @@ function renderMallStore(){
   const bkb=document.createElement('button');bkb.className='link-btn alt';bkb.type='button';
   bkb.textContent='← 자사몰 약사 전용관으로 돌아가기';
   bkb.addEventListener('click',()=>switchView('ch_pharmmall'));
-  bk.appendChild(bkb);box.appendChild(bk);
+  bk.appendChild(bkb);
+  const rnb=document.createElement('button');rnb.className='link-btn alt';rnb.type='button';
+  rnb.textContent='✏️ 약국 이름 바꾸기';
+  rnb.addEventListener('click',()=>askRenameMallStore(name));
+  bk.appendChild(rnb);
+  box.appendChild(bk);
 
   box.appendChild(buildStoreInfoForm(name));
   box.appendChild(buildMallOrderList(name));
