@@ -10260,6 +10260,14 @@ function mallStoreCard_(m){
   b.addEventListener('click',()=>openMallStore(m.name));
   return b;
 }
+/* 시·도 경계(korea-sido.json, 통계청 2013 간소화) — 지도 🎨 그래픽 모드 바탕 */
+const SIDO_CODE_={'11':'서울','21':'부산','22':'대구','23':'인천','24':'광주','25':'대전','26':'울산','29':'세종','31':'경기','32':'강원',
+  '33':'충북','34':'충남','35':'전북','36':'전남','37':'경북','38':'경남','39':'제주'};
+function koreaSidoP_(){
+  window._koreaSidoP=window._koreaSidoP||fetch('korea-sido.json').then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
+    .catch(function(e){ window._koreaSidoP=null; throw e; });
+  return window._koreaSidoP;
+}
 function regionBubble_(n){
   const col=n>=100?'#f39c3d':n>=10?'#f3cf45':'#9ed36a';
   const s=Math.round(40+Math.min(n,100)*0.4);
@@ -10321,8 +10329,6 @@ function buildMallStoreButtons(){
     });
   }
   /* 그래픽 = 외부 바탕지도 없이 시·도 경계만 그린 단순한 그림(korea-sido.json, 통계청 2013 경계 간소화본) */
-  const SIDO_CODE={'11':'서울','21':'부산','22':'대구','23':'인천','24':'광주','25':'대전','26':'울산','29':'세종','31':'경기','32':'강원',
-    '33':'충북','34':'충남','35':'전북','36':'전남','37':'경북','38':'경남','39':'제주'};
   function setBase(){
     if(!map) return;
     if(base){ base.remove(); base=null; }
@@ -10332,16 +10338,15 @@ function buildMallStoreButtons(){
       return;
     }
     mapEl.style.background='#dceaf5';
-    window._koreaSidoP=window._koreaSidoP||fetch('korea-sido.json').then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); });
     const want=mode;
-    window._koreaSidoP.then(function(gj){
+    koreaSidoP_().then(function(gj){
       if(!map||mode!==want||base) return;
       base=L.geoJSON(gj,{interactive:false,style:function(f){
-        const has=!!regions[SIDO_CODE[f.properties.code]];
+        const has=!!regions[SIDO_CODE_[f.properties.code]];
         return {color:'#9fb0c4',weight:1,fillColor:has?'#fff4cf':'#ffffff',fillOpacity:1};
       }}).addTo(map);
       base.bringToBack();
-    }).catch(function(){ window._koreaSidoP=null; });
+    }).catch(function(){});
   }
   function drawChips(){
     chips.innerHTML='';
@@ -16887,6 +16892,210 @@ function buildHomeSearch_(){
   setTimeout(run,0);
   return w;
 }
+/* ---------- 홈 「전체 거래처 지도」 (2026-12-09 유저 요청) ----------
+   레디영 지점 · 바로팜 · 자사몰 · 아쿠아메디 거래 약국이 어디에 있는지 한 지도에.
+   멀리 보면 시·도마다 동그라미 하나(테두리 색 = 채널 비율, 가운데 = 곳 수), 확대하면 약국마다 채널 색 점.
+   좌표는 2km 판정 때 쌓인 lib.geo.checks 를 그대로 씁니다 — 새로 지오코딩하지 않으면 지도에 안 뜹니다. */
+const HOME_MAP_CH_=[
+  {k:'ready',label:'레디영 지점',col:'#d93025'},
+  {k:'barofarm',label:'바로팜',col:'#7b61ff'},
+  {k:'pharmmall',label:'자사몰',col:'#f2b705'},
+  {k:'aquamedi',label:'아쿠아메디',col:'#0fa3b1'}];
+const homeMapOff_={};
+/* 멀리 볼 때 묶는 권역 — 시·도 그대로면 서울·경기·인천, 부산·울산 동그라미가 겹칩니다. 동그라미는 권역 한가운데 고정 */
+const HOME_ZONES_=[
+  {k:'수도권',sido:['서울','경기','인천'],at:[37.5,127.05]},
+  {k:'강원',sido:['강원'],at:[37.75,128.35]},
+  {k:'충청',sido:['충북','충남','대전','세종'],at:[36.55,127.15]},
+  {k:'대구·경북',sido:['대구','경북'],at:[36.3,128.75]},
+  {k:'전라',sido:['광주','전북','전남'],at:[35.3,126.95]},
+  {k:'부산·울산·경남',sido:['부산','울산','경남'],at:[35.3,128.75]},
+  {k:'제주',sido:['제주'],at:[33.4,126.55]}];
+const HOME_KR_BOUNDS_=[[33.05,125.4],[38.65,130.0]];
+function homeZoneOf_(sido){ return HOME_ZONES_.filter(function(z){ return z.sido.indexOf(sido)>=0; })[0]||null; }
+async function homeMapPoints_(){
+  const C=(lib.geo&&lib.geo.checks)||{};
+  const look=function(a){ if(!a) return null; const a2=String(a).replace(/^\[\d{5}\]\s*/,'').trim();
+    const c=C[a2]||C[a]||C[addrCore(a2)]; return (c&&typeof c.lat==='number')?c:null; };
+  const pts=[], need=[];
+  const add=function(ch,name,addr,c,go,sido){
+    pts.push({ch:ch,name:name,addr:addr,lat:c.lat,lng:c.lng,go:go,sido:sido||addrRegion_(c.formatted||addr).sido}); };
+  /* 레디영 지점 */
+  ((lib.geo&&lib.geo.sites)||[]).forEach(function(s){
+    if(typeof s.lat==='number') add('ready','레디영 '+s.name,s.addr,s,function(){ switchView('ready'); },addrRegion_(s.addr).sido); });
+  /* 바로팜 — 주문서의 배송지 */
+  const bl={};
+  Object.values((lib.ledger&&lib.ledger.barofarm&&lib.ledger.barofarm.months)||{}).forEach(function(m){
+    (m.docs||[]).forEach(function(d){ const a=d.meta&&d.meta['배송지']; if(d.branch&&a) bl[d.branch]=a; }); });
+  Object.keys(bl).forEach(function(n){ const c=look(bl[n]);
+    if(c) add('barofarm',n,bl[n],c,function(){ switchView('ch_barofarm'); }); else need.push(bl[n]); });
+  /* 자사몰 — 소속 약국 카드와 같은 기준 */
+  mallStores().forEach(function(n){ const m=mallStoreMeta_(n);
+    if(m.geo) add('pharmmall',n,m.addr,m.geo,function(){ openMallStore(n); },m.sido); else if(m.addr) need.push(m.addr); });
+  /* 아쿠아메디 — 약국 정보 주소 + 사방넷 출고 주소(베리뉴처럼 지점이 여럿인 곳). 같은 자리(≈150m)는 한 번만 */
+  const seen=[];
+  const aqAdd=function(name,addrs,go){
+    let c=null, addr='';
+    addrs.forEach(function(a){ if(!c&&a){ const h=look(a); if(h){ c=h; addr=a; } } });
+    if(!c){ if(addrs[0]) need.push(addrs[0]); return; }
+    if(seen.some(function(p){ return Math.abs(p.lat-c.lat)<0.0015&&Math.abs(p.lng-c.lng)<0.0015; })) return;
+    seen.push(c); add('aquamedi',name,addr,c,go);
+  };
+  const NOT_PHARM=/아쿠아메디|지오메디|대표님/;
+  aquamediPharms().forEach(function(p){ const i=pharmInfoOf(p.pid)||{};
+    if(NOT_PHARM.test(i.name||p.name||'')) return;
+    aqAdd(i.name||p.name,[i.addr],function(){ switchView(p.view); }); });
+  try{
+    const so=await sboLoad();
+    ((so&&so.rows)||[]).forEach(function(r){
+      if(r.m!=='개인약국 판매'||!r.r||NOT_PHARM.test(r.r)) return;
+      aqAdd(String(r.r).replace(/\s*발주.*$/,''),[r.a1,r.a],function(){ switchView('ch_aquamedi'); });
+    });
+  }catch(e){}
+  return {pts:pts,need:need};
+}
+/* 지역 동그라미 — 테두리를 채널 비율대로 칠합니다 */
+function homeBubble_(cnt){
+  const tot=HOME_MAP_CH_.reduce(function(s,c){ return s+(cnt[c.k]||0); },0);
+  const s=Math.round(44+Math.min(tot,100)*0.35);
+  let acc=0; const stops=[];
+  HOME_MAP_CH_.forEach(function(c){ const n=cnt[c.k]||0; if(!n) return;
+    const a=acc/tot*360, b=(acc+n)/tot*360; stops.push(c.col+' '+a+'deg '+b+'deg'); acc+=n; });
+  return L.divIcon({className:'',iconSize:[s,s],iconAnchor:[s/2,s/2],
+    html:'<div style="width:'+s+'px;height:'+s+'px;border-radius:50%;background:conic-gradient('+stops.join(',')+');'+
+      'box-shadow:0 2px 6px rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;cursor:pointer;">'+
+      '<div style="width:'+(s-14)+'px;height:'+(s-14)+'px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;'+
+      'font:800 15px/1 Pretendard,system-ui,sans-serif;color:#1b2a4a;">'+tot+'</div></div>'});
+}
+function buildHomeMap_(){
+  const wrap=document.createElement('section');
+  wrap.style.cssText='background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:14px 16px 16px;margin:14px 0 18px;';
+  const top=document.createElement('div');
+  top.style.cssText='display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;';
+  const ttl=document.createElement('div');ttl.style.cssText='font-weight:800;font-size:15px;color:var(--ink);';
+  ttl.textContent='🗺 거래처 지도';
+  const modes=document.createElement('div');
+  modes.style.cssText='display:inline-flex;border:1.5px solid var(--line);border-radius:999px;overflow:hidden;';
+  top.append(ttl,modes);wrap.appendChild(top);
+  const legend=document.createElement('div');legend.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;';
+  wrap.appendChild(legend);
+  const mapEl=document.createElement('div');
+  mapEl.style.cssText='height:460px;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:#dceaf5;position:relative;z-index:0;';
+  wrap.appendChild(mapEl);
+  const foot=document.createElement('div');foot.className='hint';foot.style.marginTop='8px';
+  foot.textContent='멀리 보면 권역마다 동그라미 하나(테두리 색 = 채널 비율, 가운데 = 곳 수 · 올려 두면 채널별 수), ＋로 확대하면 거래처마다 점이 나옵니다. 위 색 칩을 누르면 그 채널을 끄고 켭니다. 점을 누르면 그 채널로 갑니다.';
+  wrap.appendChild(foot);
+
+  const MODE_KEY='setPriceCalc:mallMapMode';
+  let mode=localStorage.getItem(MODE_KEY)==='map'?'map':'graphic';
+  const DETAIL_Z=10;
+  let map=null, layer=null, base=null, P=[];
+  const vis=function(){ return P.filter(function(p){ return !homeMapOff_[p.ch]; }); };
+
+  function drawModes(){
+    modes.innerHTML='';
+    [['graphic','🎨 그래픽'],['map','🗺 지도']].forEach(function(x){
+      const b=document.createElement('button');b.type='button';const on=(mode===x[0]);
+      b.style.cssText='border:0;padding:5px 14px;font:700 12.5px/1.2 inherit;font-family:inherit;cursor:pointer;'+
+        (on?'background:var(--accent);color:#fff;':'background:#fff;color:var(--ink-soft);');
+      b.textContent=x[1];
+      b.addEventListener('click',function(){ if(mode===x[0]) return; mode=x[0]; localStorage.setItem(MODE_KEY,mode); drawModes(); setBase(); });
+      modes.appendChild(b);
+    });
+  }
+  function drawLegend(){
+    legend.innerHTML='';
+    HOME_MAP_CH_.forEach(function(c){
+      const n=P.filter(function(p){ return p.ch===c.k; }).length, off=!!homeMapOff_[c.k];
+      const b=document.createElement('button');b.type='button';
+      b.style.cssText='display:inline-flex;align-items:center;gap:6px;border:1.5px solid '+(off?'var(--line)':c.col)+';border-radius:999px;'+
+        'background:#fff;padding:4px 12px;font:700 12.5px/1.2 inherit;font-family:inherit;cursor:pointer;'+(off?'opacity:.45;':'');
+      const dot=document.createElement('span');dot.style.cssText='width:10px;height:10px;border-radius:50%;background:'+c.col+';';
+      const t=document.createElement('span');t.textContent=c.label+' '+n;
+      b.append(dot,t);
+      b.addEventListener('click',function(){ homeMapOff_[c.k]=!off; drawLegend(); render(); setBase(); });
+      legend.appendChild(b);
+    });
+  }
+  function setBase(){
+    if(!map) return;
+    if(base){ base.remove(); base=null; }
+    if(mode==='map'){
+      mapEl.style.background='#eef3f6';
+      base=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(map);
+      return;
+    }
+    mapEl.style.background='#dceaf5';
+    const want=mode;
+    koreaSidoP_().then(function(gj){
+      if(!map||mode!==want||base) return;
+      const on={}; vis().forEach(function(p){ on[p.sido]=1; });
+      base=L.geoJSON(gj,{interactive:false,style:function(f){
+        return {color:'#9fb0c4',weight:1,fillColor:on[SIDO_CODE_[f.properties.code]]?'#fff7dc':'#ffffff',fillOpacity:1}; }}).addTo(map);
+      base.bringToBack();
+    }).catch(function(){});
+  }
+  function render(){
+    if(!map) return;
+    if(layer) layer.remove();
+    layer=L.layerGroup().addTo(map);
+    const V=vis();
+    if(map.getZoom()<DETAIL_Z){
+      const g={};
+      V.forEach(function(p){ const z=homeZoneOf_(p.sido); const k=z?z.k:(p.sido||'기타'); (g[k]=g[k]||[]).push(p); });
+      Object.keys(g).forEach(function(k){
+        const ps=g[k], cnt={}, z=HOME_ZONES_.filter(function(x){ return x.k===k; })[0];
+        ps.forEach(function(p){ cnt[p.ch]=(cnt[p.ch]||0)+1; });
+        const lat=z?z.at[0]:ps.reduce(function(s,p){ return s+p.lat; },0)/ps.length, lng=z?z.at[1]:ps.reduce(function(s,p){ return s+p.lng; },0)/ps.length;
+        const tip='<b>'+k+'</b> '+ps.length+'곳<br>'+HOME_MAP_CH_.filter(function(c){ return cnt[c.k]; })
+          .map(function(c){ return '<span style="color:'+c.col+';">●</span> '+c.label+' '+cnt[c.k]; }).join('<br>');
+        L.marker([lat,lng],{icon:homeBubble_(cnt)}).addTo(layer).bindTooltip(tip,{direction:'top'})
+          .on('click',function(){
+            map.fitBounds(ps.map(function(p){ return [p.lat,p.lng]; }),{padding:[40,40],maxZoom:14,animate:false});
+            if(map.getZoom()<DETAIL_Z) map.setZoom(DETAIL_Z,{animate:false});
+          });
+      });
+      return;
+    }
+    /* 레디영 점이 맨 위에 오게 마지막에 그립니다 */
+    V.slice().sort(function(a,b){ return (a.ch==='ready')-(b.ch==='ready'); }).forEach(function(p){
+      const c=HOME_MAP_CH_.filter(function(x){ return x.k===p.ch; })[0];
+      if(p.ch==='ready') L.circle([p.lat,p.lng],{radius:GEO_RADIUS_M,color:c.col,weight:1.5,opacity:.6,dashArray:'5 5',fillColor:c.col,fillOpacity:.05,interactive:false}).addTo(layer);
+      L.circleMarker([p.lat,p.lng],{radius:8,color:'#fff',weight:2,fillColor:c.col,fillOpacity:1}).addTo(layer)
+        .bindTooltip((p.ch==='ready'?'':c.label+' · ')+p.name,{direction:'top'})
+        .on('click',p.go);
+    });
+  }
+  drawModes();
+  Promise.all([loadLeaflet_(),homeMapPoints_()]).then(function(res){
+    P=res[1].pts; drawLegend();
+    /* 좌표가 아직 없는 주소는 한 번만 조용히 찾아 둡니다 (VWorld 키가 있고 편집 로그인일 때) */
+    const need=res[1].need.filter(function(a){ return !(window._homeGeoTried||{})[a]; });
+    if(need.length&&mapsKey()&&canEdit()){
+      window._homeGeoTried=window._homeGeoTried||{}; need.forEach(function(a){ window._homeGeoTried[a]=1; });
+      autoJudge_(need).then(function(r){ if(r.done) homeMapPoints_().then(function(x){ P=x.pts; drawLegend(); render(); setBase(); }); }).catch(function(){});
+    }
+    const start=function(){
+      if(map||!mapEl.isConnected) return;
+      map=L.map(mapEl,{scrollWheelZoom:false,minZoom:6,zoomSnap:0.25}).fitBounds(HOME_KR_BOUNDS_);
+      const Home=L.Control.extend({options:{position:'topleft'},onAdd:function(){
+        const d=L.DomUtil.create('div','leaflet-bar');
+        const a=L.DomUtil.create('a','',d);a.href='#';a.title='전국 보기';a.innerHTML='⌂';
+        a.style.cssText='font-size:16px;line-height:30px;text-align:center;';
+        L.DomEvent.on(a,'click',function(e){ L.DomEvent.preventDefault(e); map.fitBounds(HOME_KR_BOUNDS_); });
+        L.DomEvent.disableClickPropagation(d); return d; }});
+      map.addControl(new Home());
+      setBase(); map.on('zoomend',render); render();
+      if(window.ResizeObserver) new ResizeObserver(function(){ if(map) map.invalidateSize(); }).observe(mapEl);
+    };
+    let tries=0;
+    (function wait(){ if(mapEl.isConnected) start(); else if(++tries<50) setTimeout(wait,100); })();
+  }).catch(function(){
+    mapEl.style.height='auto';
+    mapEl.innerHTML='<div class="hint" style="padding:12px;">지도를 못 불러왔습니다 (인터넷 확인).</div>';
+  });
+  return wrap;
+}
 function renderHome(){
   const box=document.getElementById('view-home');box.innerHTML='';
   const mk=thisMonthKey();
@@ -16895,6 +17104,7 @@ function renderHome(){
     '<p class="sub">레디영 · 바로팜 · 자사몰 · 아쿠아메디 · 일본라방 · 홍콩의 현황을 한 화면에서 확인합니다. 카드를 클릭하면 해당 채널로 이동합니다.</p>';
   box.appendChild(head);
   box.appendChild(buildHomeSearch_());
+  box.appendChild(buildHomeMap_());
   if(authEmail()===EDIT_LOG_OWNER) box.appendChild(buildEditLog_());
 
   /* ---- 알림 ---- */
