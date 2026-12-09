@@ -8586,6 +8586,11 @@ async function ecLines_(ch,mk){
              재무가 WMS 출고조회에서 못 찾았습니다 (2026-11-06) */
           (cand[0].ships=cand[0].ships||[]).push({no:String(r.no||''),v:String(r.v||'')}); }
       });
+    /* 같은 사방넷 주문번호가 또 출고된 것 (2026-12-09 한테라 AQ261204-0504 — 12/4 출고 후 12/7 에 다른 송장으로 한 번 더).
+       발주 수량을 이미 앞 출고가 다 채웠으니 새 매출이 아니라 중복 출고 의심입니다 — 판매입력에서 빼고 알립니다.
+       (발주를 둘로 나눠 보낸 경우는 발주 잔량이 남아 위에서 흡수되므로 여기 안 걸립니다) */
+    const absorbedNo={};
+    (so.rows||[]).forEach(function(r){ if(absorbed[r.k]&&r.no) absorbedNo[String(r.no)+'|'+nk(r.i)]={d:String(r.fin||r.d||''),v:String(r.v||'')}; });
     /* 이 달 카톡 발주 줄 */
     kk.forEach(function(e){
       if(e.date.slice(0,7)!==mk) return;
@@ -8603,6 +8608,11 @@ async function ecLines_(ch,mk){
       const memo=String(r.b||'')+' '+String(r.msg||'');
       if(isFreeAq(r)){ skipped.push(r.r+' '+r.i+' ×'+r.q+' (무상: '+memo.trim()+')'); return; }
       if(absorbed[r.k]){ merged.push(r.r+' '+r.i+' ×'+r.q+' ← 카톡 발주 '+absorbed[r.k].date.slice(5).replace('-','/')); return; }
+      const dupNo=r.no?absorbedNo[String(r.no)+'|'+nk(r.i)]:null;
+      if(dupNo&&dupNo.v!==String(r.v||'')){
+        skipped.push('⚠ '+r.r+' '+r.i+' ×'+r.q+' '+d.slice(5).replace('-','/')+' — 같은 주문번호 '+r.no+'를 '+dupNo.d.slice(5).replace('-','/')+
+          '에 이미 출고(송장 '+dupNo.v+'). 사방넷 중복 출고 의심 · 매출에서 뺌 — 실제로 두 번 나갔는지 물류에 확인');
+        return; }
       const p=pharmOf(r.r);
       const price=aqPriceOf_(p?p.name:r.r,r.i);
       const pd=aqPaid_(r), pq=pd.q, fq=pd.free;
@@ -10269,7 +10279,7 @@ function buildMallStoreButtons(){
     wrap.appendChild(e);return wrap;
   }
   const nt=document.createElement('div');nt.className='hint';nt.style.marginBottom='10px';
-  nt.innerHTML='지도의 동그라미는 <b>지역별 약국 수</b>입니다. 누르면 그 지역 약국이 아래에 펼쳐지고, 약국을 누르면 <b>주문 내역 · 사업자 정보 · 첨부 서류 · 2km 판정</b>을 봅니다.';
+  nt.innerHTML='지도의 숫자 동그라미는 <b>지역별 약국 수</b>, <span style="color:#d93025;font-weight:800;">●</span> 빨간 점은 <b>레디영 지점</b>(지역을 고르면 2km 반경 점선)입니다. 누르면 그 지역 약국이 아래에 펼쳐지고, 약국을 누르면 <b>주문 내역 · 사업자 정보 · 첨부 서류 · 2km 판정</b>을 봅니다.';
   wrap.appendChild(nt);
 
   const M=list.map(mallStoreMeta_);
@@ -10321,6 +10331,14 @@ function buildMallStoreButtons(){
     if(layer) layer.remove();
     layer=L.layerGroup().addTo(map);
     const pts=[];
+    /* 레디영 지점 = 빨간 동그라미 (2026-12-09 유저 요청). 지역을 골라 다가가면 2km 규약 반경도 옅게 그립니다 */
+    ((lib.geo&&lib.geo.sites)||[]).filter(function(s){ return typeof s.lat==='number'; }).forEach(function(s){
+      if(mallRegionSel) L.circle([s.lat,s.lng],{radius:GEO_RADIUS_M,color:'#d93025',weight:1.5,opacity:.7,dashArray:'5 5',fillColor:'#d93025',fillOpacity:.07,interactive:false}).addTo(layer);
+      L.circleMarker([s.lat,s.lng],{radius:mallRegionSel?8:6,color:'#fff',weight:2,fillColor:'#d93025',fillOpacity:1}).addTo(layer)
+        .bindTooltip('레디영 '+s.name,{direction:'top'});
+      /* 고른 지역의 레디영 지점도 화면에 들어오게 (부산 = 남포동 부산점) */
+      if(mallRegionSel&&addrRegion_(s.addr).sido===mallRegionSel) pts.push([s.lat,s.lng]);
+    });
     if(!mallRegionSel){
       order.forEach(k=>{
         const g=regions[k].filter(m=>m.geo); if(!g.length) return;
