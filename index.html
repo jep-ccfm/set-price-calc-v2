@@ -3876,6 +3876,14 @@ function branchStockLive(){
     seen[ik]=r; rows.push(r); newRows.push(r.name);
   });
 
+  /* 기획세트는 브랜드 대신 「기획세트」 한 묶음으로, 맨 아래에 (2026-12-09 유저 요청).
+     체험단 시트 「지점별 판매품목」이 같은 브랜드를 A열에서 병합하므로 같은 브랜드끼리 붙여 둡니다 */
+  rows.forEach(function(r){ if(/기획\s*세트/.test(r.name)) r.line='기획세트'; });
+  const lineOrd=[];
+  rows.forEach(function(r){ if(lineOrd.indexOf(r.line)<0) lineOrd.push(r.line); });
+  lineOrd.sort(function(a,b){ return (a==='기획세트')-(b==='기획세트'); });
+  rows.sort(function(a,b){ return lineOrd.indexOf(a.line)-lineOrd.indexOf(b.line); });
+
   rows.forEach(function(r){
     r.cells=cols.map(function(c,i){ return {ent:r.base[i]?1:0,n:0,last:''}; });
   });
