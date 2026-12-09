@@ -11894,7 +11894,7 @@ function sampleApply_(s,l,sign){
   const it=s.items[l.item]=s.items[l.item]||{qty:0};
   const q=Number(l.qty)||0; let d=0;
   if(l.t==='out') d=-q;
-  else if(l.t==='loan') d=l.back?0:-q;          /* 이미 돌아온 대여를 취소하면 재고 변화 없음 */
+  else if(l.t==='loan') d=(l.back&&!l.back.kept)?0:-q;   /* 이미 돌아온 대여를 취소하면 재고 변화 없음 · 출고로 돌린 대여(back.kept)는 재고에 안 돌아왔으니 되살림 */
   else if(l.t==='in') d=q;
   else if(l.t==='count') d=q-(Number(l.prev)||0);
   it.qty=(Number(it.qty)||0)+sign*d;
@@ -12290,6 +12290,27 @@ function renderSample_(box){
         });
         showToast('돌려받음 — '+label+' 재고로');
       };
+      /* 돌아왔지만 재고로 못 넣는 것 — 개봉돼 콘텐츠용으로 뺐거나 업체가 안 돌려준 것 (2026-12-09 VMD 실측 대여 건).
+         대여 기록에 kept(사유)를 남겨 「대여 중」에서만 빼고, 재고는 그대로(빌려 갈 때 이미 빠짐) — 출고와 같은 효과 */
+      const keepOut=function(ids,label){
+        openModal({title:'재고로 안 돌리고 출고로',
+          desc:label+' — 돌려받지 않은(또는 못 쓰게 된) 것으로 닫습니다. 재고는 빌려 갈 때 이미 빠졌으니 그대로입니다. 어디로 뺐는지 적어 주세요.',
+          value:'개봉되어 콘텐츠용으로 뺌',confirmText:'출고로 닫기',
+          onConfirm:async function(v){
+            const why=String(v||'').trim(); if(!why){ showToast('사유를 적어 주세요'); return false; }
+            await sampleDo_(function(s){
+              let n=0; const at=new Date().toISOString(), by=sampleWho_();
+              ids.forEach(function(id){
+                const x=s.log.filter(function(z){ return z.id===id; })[0];
+                if(!x||x.back) return;
+                x.back={at:at,by:by,kept:why}; n++;
+              });
+              if(!n){ showToast('이미 닫은 건입니다'); return false; }
+              return true;
+            });
+            showToast('출고로 닫음 — '+label);
+          }});
+      };
       const groups=[], seen={};
       /* 묶음 = 한 번에 기록한 것(grp). 예전에 하나씩 적은 것도 같은 날 · 같은 사람 · 같은 사유면 한 묶음으로 봅니다 */
       loans.forEach(function(l){ const g=l.grp||(l.why?'w|'+String(l.at||'').slice(0,10)+'|'+(l.by||'')+'|'+l.why:l.id);
@@ -12307,7 +12328,10 @@ function renderSample_(box){
           const ball=document.createElement('button');ball.className='icon-btn';ball.style.fontWeight='800';ball.textContent='↩ 한꺼번에 돌리기';
           ball.title='이 묶음을 전부 돌려받았으면 누르세요 — 일부만 돌아왔으면 아래 줄에서 하나씩';
           ball.addEventListener('click',function(){ ball.disabled=true; giveBack(G.list.map(function(l){ return l.id; }),G.list.length+'품목'); });
-          tdb.appendChild(ball);hr.appendChild(tdb);tb.appendChild(hr);
+          const kall=document.createElement('button');kall.className='icon-btn';kall.style.marginLeft='4px';kall.textContent='📤 전부 출고로';
+          kall.title='돌아왔지만 개봉 등으로 재고에 못 넣으면 — 재고는 그대로, 대여 중에서만 빠집니다';
+          kall.addEventListener('click',function(){ keepOut(G.list.map(function(l){ return l.id; }),G.list.length+'품목'); });
+          tdb.style.whiteSpace='nowrap';tdb.append(ball,kall);hr.appendChild(tdb);tb.appendChild(hr);
         }
         G.list.forEach(function(l){
           const tr=document.createElement('tr');
@@ -12318,7 +12342,10 @@ function renderSample_(box){
           const b=document.createElement('button');b.className='icon-btn';b.style.fontWeight='700';b.textContent='↩ 돌리기';
           b.title='돌려받았으면 누르세요 — 재고에 다시 더해집니다';
           b.addEventListener('click',function(){ b.disabled=true; giveBack([l.id],l.item+' '+l.qty+'개'); });
-          td.appendChild(b);tr.appendChild(td);tb.appendChild(tr);
+          const k=document.createElement('button');k.className='icon-btn';k.style.marginLeft='4px';k.textContent='📤 출고로';
+          k.title='돌아왔지만 개봉 등으로 재고에 못 넣으면 — 재고는 그대로, 대여 중에서만 빠집니다';
+          k.addEventListener('click',function(){ keepOut([l.id],l.item+' '+l.qty+'개'); });
+          td.style.whiteSpace='nowrap';td.append(b,k);tr.appendChild(td);tb.appendChild(tr);
         });
       });
       t.appendChild(tb);
@@ -12409,7 +12436,7 @@ function renderSample_(box){
     (sampleLogAll?S.log:S.log.slice(0,30)).forEach(function(l){
       const tr=document.createElement('tr');
       const T=SAMPLE_T[l.t]||{ic:'',l:l.t};
-      const st=l.t==='loan'?(l.back?' · ↩ '+sampleWhen_(l.back.at)+' '+(l.back.by||'?')+' 반납 처리':' · 대여 중'):(l.t==='count'?' (전 '+(l.prev||0)+'개)':'');
+      const st=l.t==='loan'?(l.back?(l.back.kept?' · 📤 '+sampleWhen_(l.back.at)+' '+(l.back.by||'?')+' 출고로 닫음 ('+l.back.kept+')':' · ↩ '+sampleWhen_(l.back.at)+' '+(l.back.by||'?')+' 반납 처리'):' · 대여 중'):(l.t==='count'?' (전 '+(l.prev||0)+'개)':'');
       [sampleWhen_(l.at),l.by||'',T.ic+' '+T.l,l.item,(l.t==='out'||l.t==='loan'?'−':l.t==='in'?'+':'=')+l.qty,(l.why||'')+st].forEach(function(v,i){
         const td=document.createElement('td');td.textContent=v;
         if(i===4){ td.style.cssText='text-align:right;font-family:var(--mono);font-weight:700;'; }
