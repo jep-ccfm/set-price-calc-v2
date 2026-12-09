@@ -16911,7 +16911,7 @@ const HOME_ZONES_=[
   {k:'전라',sido:['광주','전북','전남'],at:[35.3,126.95]},
   {k:'부산·울산·경남',sido:['부산','울산','경남'],at:[35.3,128.75]},
   {k:'제주',sido:['제주'],at:[33.4,126.55]}];
-const HOME_KR_BOUNDS_=[[33.05,125.4],[38.65,130.0]];
+const HOME_KR_BOUNDS_=[[32.7,125.3],[38.75,130.1]];
 function homeZoneOf_(sido){ return HOME_ZONES_.filter(function(z){ return z.sido.indexOf(sido)>=0; })[0]||null; }
 async function homeMapPoints_(){
   const C=(lib.geo&&lib.geo.checks)||{};
