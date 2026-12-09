@@ -16933,22 +16933,24 @@ async function homeMapPoints_(){
   mallStores().forEach(function(n){ const m=mallStoreMeta_(n);
     if(m.geo) add('pharmmall',n,m.addr,m.geo,function(){ openMallStore(n); },m.sido); else if(m.addr) need.push(m.addr); });
   /* 아쿠아메디 — 약국 정보 주소 + 사방넷 출고 주소(베리뉴처럼 지점이 여럿인 곳). 같은 자리(≈150m)는 한 번만 */
-  const seen=[];
+  const seen=[], known={};
+  const nmKey=function(n){ return entryKey_(String(n||'').replace(/[(（][^)）]*[)）]/g,'')); };
   const aqAdd=function(name,addrs,go){
     let c=null, addr='';
     addrs.forEach(function(a){ if(!c&&a){ const h=look(a); if(h){ c=h; addr=a; } } });
-    if(!c){ if(addrs[0]) need.push(addrs[0]); return; }
-    if(seen.some(function(p){ return Math.abs(p.lat-c.lat)<0.0015&&Math.abs(p.lng-c.lng)<0.0015; })) return;
-    seen.push(c); add('aquamedi',name,addr,c,go);
+    if(!c){ if(addrs[0]) need.push(addrs[0]); return false; }
+    if(seen.some(function(p){ return Math.abs(p.lat-c.lat)<0.0015&&Math.abs(p.lng-c.lng)<0.0015; })) return true;
+    seen.push(c); add('aquamedi',name,addr,c,go); return true;
   };
   const NOT_PHARM=/아쿠아메디|지오메디|대표님/;
   aquamediPharms().forEach(function(p){ const i=pharmInfoOf(p.pid)||{};
     if(NOT_PHARM.test(i.name||p.name||'')) return;
-    aqAdd(i.name||p.name,[i.addr],function(){ switchView(p.view); }); });
+    if(aqAdd(i.name||p.name,[i.addr],function(){ switchView(p.view); })) known[nmKey(i.name||p.name)]=1; });
+  /* 약국 정보에 있는 약국은 출고 주소로 또 찍지 않습니다 — 트리니티 성수 앞으로 구리 갈매동에 한 번 보낸 건이 경기에 찍혔습니다 */
   try{
     const so=await sboLoad();
     ((so&&so.rows)||[]).forEach(function(r){
-      if(r.m!=='개인약국 판매'||!r.r||NOT_PHARM.test(r.r)) return;
+      if(r.m!=='개인약국 판매'||!r.r||NOT_PHARM.test(r.r)||known[nmKey(r.r)]) return;
       aqAdd(String(r.r).replace(/\s*발주.*$/,''),[r.a1,r.a],function(){ switchView('ch_aquamedi'); });
     });
   }catch(e){}
