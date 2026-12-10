@@ -4159,11 +4159,14 @@ function salesOf(id, mk, store){
   });
   return t;
 }
+/* 입금에 적힌 약국 이름 — 합치기·이름 바꾸기로 정한 새 이름으로 읽습니다 (2026-12-10)
+   「베러미약국」으로 들어온 입금이 「해운대베러미약국」 매출에 안 붙어 미수로 보이던 문제 */
+function depStoreName_(d){ const s=String((d&&d.store)||''); return s?canonStore(s):''; }
 function depSum(id, mk, store){
   let t=0;
   depositsOf(id).forEach(d=>{
     if(d.mk!==mk) return;
-    if(store && String(d.store||'')!==store) return;
+    if(store && depStoreName_(d)!==store) return;
     t+=Number(d.amount)||0;
   });
   return t;
@@ -4178,7 +4181,7 @@ function depMonths(id, store){
       s[mk]=1;
     });
   });
-  depositsOf(id).forEach(d=>{ if(d.mk && (!store || String(d.store||'')===store)) s[d.mk]=1; });
+  depositsOf(id).forEach(d=>{ if(d.mk && (!store || depStoreName_(d)===store)) s[d.mk]=1; });
   return Object.keys(s).sort().reverse();
 }
 /* 자사몰 약국 이름 목록 (주문에 찍힌 약국명) */
@@ -4279,8 +4282,14 @@ function depAquaPid_(row){
 function depAquaSplit_(pid,amount,paidBy){
   const name=pharmInfoOf(pid).name||pid;
   const months=docMonthsOf_(pid).filter(function(m){ return /^\d{4}-\d{2}$/.test(m); }).sort();
-  for(const m of months){ if(docsOf_(pid,m).some(function(d){ return Math.round(d.total||0)===amount; })) return [{mk:m,amount:amount}]; }
   const paidOf=function(m){ return depositsOf('aquamedi').filter(function(d){ return d.mk===m&&d.store===name; }).reduce(function(a,d){ return a+(Number(d.amount)||0); },0)+(paidBy[m]||0); };
+  /* 같은 금액 전표가 여러 달에 있으면(베리뉴 457,600 · 생생온누리 354,200 처럼 같은 구성 재발주)
+     이미 다 받은 달은 건너뛰고, 그 금액만큼 아직 안 받은 가장 이른 달에 붙입니다 (2026-12-10).
+     전에는 첫 달에 무조건 붙여 앞 달은 초과 입금 · 뒷 달은 미수로 보였습니다. */
+  const same=months.filter(function(m){ return docsOf_(pid,m).some(function(d){ return Math.round(d.total||0)===amount; }); });
+  const open=same.filter(function(m){ return salesOf(pid,m)-paidOf(m)>=amount; });
+  if(open.length) return [{mk:open[0],amount:amount}];
+  if(same.length&&!months.some(function(m){ return salesOf(pid,m)-paidOf(m)>0; })) return [{mk:same[same.length-1],amount:amount}];
   const parts=[]; let rest=amount;
   months.forEach(function(m){
     if(rest<=0) return;
@@ -4652,7 +4661,7 @@ function revealFold_(el){
    달마다 나눠 담습니다. 나눈 조각은 원래 입금의 중복 확인값(key)을 그대로 가져가서
    같은 클로브 엑셀을 다시 올려도 원래 금액이 또 들어오지 않습니다. */
 function depSplitSuggest_(id,d){
-  const st=d.store||'', total=Number(d.amount)||0;
+  const st=depStoreName_(d), total=Number(d.amount)||0;
   const out=[]; let rem=total;
   depMonths(id,st).slice().sort().forEach(function(mk){
     if(rem<=0) return;
@@ -4696,7 +4705,7 @@ function depSplitModal_(id,d){
         const lb=document.createElement('span');lb.className='hint';lb.style.cssText='flex:1;min-width:0;';
         const info=function(){
           if(!/^\d{4}-\d{2}$/.test(r.mk)){ lb.textContent=''; return; }
-          const sale=salesOf(id,r.mk,d.store||'');
+          const sale=salesOf(id,r.mk,depStoreName_(d));
           lb.textContent=sale?(mkLabel(r.mk)+' 매출 '+fmt(sale)+'원'):'그 달 매출 없음';
         };
         m.addEventListener('input',function(){ r.mk=m.value.trim(); info(); upd(); });
@@ -4777,7 +4786,7 @@ function buildDeposits(id, opts){
     const sale=salesOf(id,mk,store), paid=depSum(id,mk,store), ar=sale-paid;
     if(ar>0&&sale)arTotal+=ar;
     if(!sale&&paid)onlyPaid++;
-    const ds=depositsOf(id).filter(d=>d.mk===mk&&(!store||String(d.store||'')===store));
+    const ds=depositsOf(id).filter(d=>d.mk===mk&&(!store||depStoreName_(d)===store));
     const tr=document.createElement('tr');
     tr.innerHTML='<td style="white-space:nowrap;font-weight:700;">'+mkLabel(mk)+'</td>'+
       '<td style="text-align:right;">'+fmt(sale)+'</td>'+
@@ -4951,7 +4960,7 @@ function buildDeposits(id, opts){
   wrap.appendChild(mf);
 
   /* 입금 상세 */
-  const list=depositsOf(id).filter(d=>!store||String(d.store||'')===store);
+  const list=depositsOf(id).filter(d=>!store||depStoreName_(d)===store);
   if(list.length){
     const h2=document.createElement('div');h2.className='sec-h';h2.style.marginTop='18px';
     const h2s=document.createElement('span');h2s.textContent='입금 내역 ('+list.length+'건)';h2.appendChild(h2s);
@@ -4967,7 +4976,7 @@ function buildDeposits(id, opts){
         '<td style="white-space:nowrap;">'+(d.mk||'-')+'</td>'+
         '<td>'+d.payer+'</td>';
       if(id==='pharmmall')
-        html+='<td'+(d.store?'':' style="color:var(--warn);"')+'>'+(d.store||'⚠ 약국 미지정')+'</td>';
+        html+='<td'+(d.store?'':' style="color:var(--warn);"')+'>'+(depStoreName_(d)||'⚠ 약국 미지정')+'</td>';
       html+='<td style="font-size:11.5px;color:var(--ink-soft);">'+bankLabel(d.acct)+'</td>'+
         '<td style="text-align:right;font-weight:700;">'+fmt(d.amount)+'</td>'+
         '<td style="font-size:12px;color:var(--ink-soft);">'+(d.memo||'')+
@@ -5899,6 +5908,14 @@ function mergeStores(names,keep){
     delete lib.storeInfo[nm2];
   });
   (lib.applicants||[]).forEach(function(a){ if(hit(a.name)){ a.name=keep; out.apps++; } });
+  /* 입금 기록의 약국 이름도 옮깁니다 — 안 옮기면 입금이 매출에 안 붙어 미수로 남습니다 (2026-12-10) */
+  Object.keys(lib.deposits||{}).forEach(function(ch){
+    (lib.deposits[ch]||[]).forEach(function(d){
+      if(!d.store||!hit(d.store)) return;
+      if(!d.storeRaw) d.storeRaw=d.store;
+      d.store=keep; out.deps=(out.deps||0)+1;
+    });
+  });
   /* 무시해 둔 묶음에 이 이름들이 들어 있으면 이제 의미가 없습니다 */
   const ig=mergeIgnoreOf();
   Object.keys(ig).forEach(function(k){ if(k.split('|').some(hit)) delete ig[k]; });
@@ -5923,6 +5940,11 @@ function unmergeStore(from){
       if(o.srcKeyRaw){ o.srcKey=o.srcKeyRaw; delete o.srcKeyRaw; }
       back++;
     }
+  });
+  Object.keys(lib.deposits||{}).forEach(function(ch){
+    (lib.deposits[ch]||[]).forEach(function(d){
+      if(d.storeRaw&&storeKey_(d.storeRaw)===k){ d.store=d.storeRaw; delete d.storeRaw; back++; }
+    });
   });
   return back;
 }
