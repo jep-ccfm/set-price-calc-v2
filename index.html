@@ -6828,17 +6828,21 @@ function bfFreeOf_(d){
    홍보물은 자사에서 직배송 — 사방넷엔 안 넣고 수량만 셉니다 (2026-10-19)
    11/30 주문까지 연장 (2026-10-28) — 목록은 주문월(10월 · 11월)로 나눠 봅니다.
    「첫 구매」는 기간 전체로 봅니다 — 10월에 X배너를 받은 약국은 11월 같은 세트 재구매 땐 없습니다.
-   ── 12월 (EVENT 3 · 본부장 컨펌 2026-11-25) ── 조건이 「세트 구매」→「라인별 앰플·크림 10개 이상」으로 바뀝니다.
+   ── 12월 (EVENT 3 · 본부장 컨펌 2026-11-25) ── 조건이 「세트 구매」→「라인별 앰플 10개 또는 크림 10개」로 바뀝니다.
    · 대상 라인: 유쎄라블 · 루비알엔 · 비타터닝 (포어시그널은 10/23 바로팜에서 빠짐)
-   · 한 주문에서 그 라인의 앰플·크림(아이크림 포함, 세트 속 품목도 셈, 5+1 증정분은 안 셈) 합계가 10개 이상이면 그 라인 홍보물
+   · 한 주문에서 그 라인의 앰플이 10개 이상이거나, 크림이 10개 이상이면 그 라인 홍보물
+     ※ 앰플과 크림은 따로 셉니다 — 합산 아님 (앰플 6 + 크림 6 = 미달)
+     ※ 아이크림(리프팅샷 900 · 타이트닝샷 600)은 대상 아님 · 세트 속 품목은 셈 · 5+1 증정분은 안 셈
+     ※ 위 3가지는 2026-12-10 확정 (그 전까지는 아이크림 포함 · 앰플+크림 합산으로 셌습니다)
    · X배너: 약국·라인마다 1개 (10~11월에 같은 라인 X배너를 받았으면 다시 안 줌) · 쇼카드: 첫 구매 때 그 라인 주문 품목당 1장
    · 포인트 스티커: 그 라인 주문 수량만큼 · 1월부터 순차 발송 */
 const BF_KIT={from:'2026-10-01',to:'2026-12-31'};
 const BF_KIT_DEC='2026-12-01';
+/* amp = 그 라인 앰플 · crm = 그 라인 크림. 아이크림은 어느 쪽에도 넣지 않습니다 (2026-12-10) */
 const BF_KIT_LINES=[
-  {k:'유쎄라블',re:/유쎄라블/,ac:/볼륨필인|실프팅|리프팅샷|타이트닝샷|아이크림/},
-  {k:'루비알엔',re:/루비\s*알엔|ruby\s*rn/i,ac:/토닝샷|피코샷/},
-  {k:'비타터닝',re:/비타\s*터닝/,ac:/나노샷|캡슐/}];
+  {k:'유쎄라블',re:/유쎄라블/,amp:/볼륨필인/,crm:/실프팅/},
+  {k:'루비알엔',re:/루비\s*알엔|ruby\s*rn/i,amp:/토닝샷/,crm:/피코샷/},
+  {k:'비타터닝',re:/비타\s*터닝/,amp:/나노샷/,crm:/캡슐/}];
 function bfKitLang_(t){
   t=String(t||''); const L=[];
   if(/중국|중문|중어|chinese/i.test(t)) L.push('중문');
@@ -6862,15 +6866,18 @@ function bfKitRows_(){
           (st?st.items:[it.name]).forEach(function(n){
             const ln=BF_KIT_LINES.filter(function(x){ return x.re.test(n); })[0]; if(!ln) return;
             const nm=itemLabel(n);
-            const g=per[ln.k]=per[ln.k]||{line:ln,ac:0,iq:{}};
+            const g=per[ln.k]=per[ln.k]||{line:ln,amp:0,crm:0,iq:{}};
             g.iq[nm]=(g.iq[nm]||0)+q;
-            if(ln.ac.test(nm)) g.ac+=q;
+            if(ln.amp.test(nm)) g.amp+=q;
+            else if(ln.crm.test(nm)) g.crm+=q;
           });
         });
         Object.keys(per).forEach(function(k){
-          const g=per[k]; if(g.ac<10) return;
+          /* 앰플 10개 이상 「또는」 크림 10개 이상 — 합산하지 않습니다 (2026-12-10) */
+          const g=per[k]; if(g.amp<10&&g.crm<10) return;
+          const hit=[]; if(g.amp>=10) hit.push('앰플 '+g.amp+'개'); if(g.crm>=10) hit.push('크림 '+g.crm+'개');
           lines.push({date:dt,serial:String(d.serial||''),store:d.branch||'미상',set:{k:k,items:Object.keys(g.iq)},
-            name:'앰플·크림 '+g.ac+'개',qty:g.ac,bonus:0,iq:g.iq,dec:true,
+            name:hit.join(' · '),qty:g.amp+g.crm,bonus:0,iq:g.iq,dec:true,
             req:String(m['요청사항']||''),addr:m['배송지']||'',tel:telFix_(m['전화'])});
         });
         return;
@@ -6950,7 +6957,7 @@ function buildBfKitList_(){
   }
   wrap.appendChild(h);
   const nt=document.createElement('div');nt.className='hint';nt.style.margin='-4px 0 10px';
-  if(bfKitMonth>=BF_KIT_DEC.slice(0,7)) nt.innerHTML='<b>12월 조건</b> — 한 주문에서 <b>라인별(유쎄라블·루비알엔·비타터닝) 앰플·크림 10개 이상</b>(아이크림 포함 · 세트 속 품목 포함 · 5+1 증정분 제외)이면 그 라인 홍보물을 줍니다. <b>1월부터 순차 발송</b> · 자사 직배송이라 사방넷 발주 엑셀엔 넣지 않습니다.<br>'+
+  if(bfKitMonth>=BF_KIT_DEC.slice(0,7)) nt.innerHTML='<b>12월 조건</b> — 한 주문에서 라인별(유쎄라블·루비알엔·비타터닝)로 <b>앰플 10개 이상</b> 「또는」 <b>크림 10개 이상</b>이면 그 라인 홍보물을 줍니다. <b>앰플·크림은 합산하지 않습니다</b>(앰플 6 + 크림 6 = 미달) · <b>아이크림은 대상 아님</b> · 세트 속 품목 포함 · 5+1 증정분 제외. <b>1월부터 순차 발송</b> · 자사 직배송이라 사방넷 발주 엑셀엔 넣지 않습니다.<br>'+
     '<b>X배너</b> 약국·라인마다 1개 (10~11월에 같은 라인을 받았으면 없음 · 한국어 + 중/영/일, 결제 「요청사항」) · <b>쇼카드</b> 첫 구매 때 그 라인 주문 품목당 1장 · <b>포인트 스티커</b> 그 라인 주문 수량만큼. 보낸 줄은 「보냄」을 누르세요.';
   else nt.innerHTML='이벤트 기간(10/1~11/30) <b>세트 주문</b> 약국에 주는 홍보물입니다 — 지금은 <b>'+mN+'월 주문</b>만 봅니다 (바로팜 이벤트 혜택 2 · <b>11월부터 순차 발송</b> · <b>자사 직배송</b>이라 사방넷 발주 엑셀엔 넣지 않습니다).<br>'+
     '<b>X배너</b> 약국·세트마다 첫 구매 1개 — 10월에 받은 약국은 11월 재구매 땐 없음 (한국어 + 중/영/일 중 하나, 결제 「요청사항」) · <b>쇼카드</b> 첫 구매 때 품목당 1장 · '+
@@ -6984,7 +6991,7 @@ function buildBfKitList_(){
   }
   if(!rows.length){
     const e=document.createElement('div');e.className='hint';
-    e.textContent=all.length?'✅ '+mN+'월 홍보물을 모두 보냈습니다.':(bfKitMonth>=BF_KIT_DEC.slice(0,7)?'아직 '+mN+'월에 라인별 앰플·크림 10개 이상 주문이 없습니다.':'아직 '+mN+'월 세트 주문이 없습니다 — 파트너센터 주문내역에 「메라블 ○○ SET」이 들어오면 여기에 뜹니다.');
+    e.textContent=all.length?'✅ '+mN+'월 홍보물을 모두 보냈습니다.':(bfKitMonth>=BF_KIT_DEC.slice(0,7)?'아직 '+mN+'월에 라인별 앰플 10개 또는 크림 10개 이상 주문이 없습니다.':'아직 '+mN+'월 세트 주문이 없습니다 — 파트너센터 주문내역에 「메라블 ○○ SET」이 들어오면 여기에 뜹니다.');
     wrap.appendChild(e); return wrap;
   }
   const t=document.createElement('table');t.className='led-table';t.style.minWidth='900px';
