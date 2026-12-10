@@ -3857,6 +3857,19 @@ function branchStockLive(){
       if(String(o.date||'')>hh.last) hh.last=String(o.date||'');
     });
   });
+  /* 레디영 기획세트 초도 출고 지점 (2026-12-10 유저 요청) — 초도는 발주 메일 없이 계획(RY_PROMO_SETS[].first)대로
+     나가서 위 발주 실적에 안 잡힙니다. 초도 받는(받은) 지점도 취급으로 셉니다. 아이크림은 출고일 전이어도 미리 표시. */
+  RY_PROMO_SETS.forEach(function(ps){
+    if(!ps.first) return;
+    const m=matchItem(ps.name), nm=m?m.name:ps.name;
+    ps.first.stores.forEach(function(x){
+      const st=ryStoreKey(x[0]);
+      if(!st||!isRyStore(st)) return;
+      const hh=hits[st+'|'+itemKey(nm)]=hits[st+'|'+itemKey(nm)]||{store:st,item:nm,n:0,last:''};
+      hh.n++;
+      if(ps.first.date>hh.last) hh.last=ps.first.date;
+    });
+  });
 
   /* 열 — 입점표 순서를 지키고, 표에 없는 지점은 뒤에 붙입니다 */
   const cols=BRANCH_LIST.slice(), colKey={};
