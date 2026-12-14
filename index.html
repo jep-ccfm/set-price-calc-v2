@@ -15944,6 +15944,30 @@ async function enrichApplicants(logEl,onDone,onlyIds){
      · 이미 있는 신청은 건드리지 않고, 빈 칸만 채웁니다 */
 const APPLY_TAB='약사회원신청';
 const APPLY_SKIP=/테스트|test|예시|샘플|�/i;
+/* 2026-12-14 — 한 번 처리한 신청은 다시 가져오지 않습니다 (유저 요청 「한번 거절한 건 다시 가져오지 않게」).
+   스마트약국 11/19 재신청을 휴지통으로 보냈는데 「신청 가져오기」를 누르면 다시 들어오고,
+   이름을 바꾼 약국(베러미약국 → 해운대베러미약국)도 새 신청으로 또 들어오던 문제.
+     · lib.applyDone = {키:{at,name,how}} — 키 = 사업자번호(숫자 10자리)|접수일시. 사업자번호가 없으면 약국명.
+       시트에서 한 번 읽어 처리한 신청은 여기 남깁니다. 휴지통을 비워도 지워지지 않습니다.
+     · 같은 약국 판정 = 사업자번호 · 가입아이디 · 약국명 (사업자번호가 서로 다르면 이름이 같아도 다른 약국)
+     · 거절했거나 휴지통으로 보낸 약국이 그 뒤에 다시 신청해도 자동으로 올리지 않고, 가져오기 결과에 이름만 보여 줍니다. */
+function applyDoneOf_(){ lib.applyDone=lib.applyDone||{}; return lib.applyDone; }
+function applyBiz_(s){ const d=String(s||'').replace(/\D/g,''); return (d.length===10&&!/^0+$/.test(d))?d:''; }
+function applyDoneKey_(biz,store,at){ return (applyBiz_(biz)||storeKey_(store))+'|'+String(at||'').trim().slice(0,19); }
+/* 같은 약국의 기존 신청 (가입 심사 + 휴지통) — 최근 신청일 순 */
+function applyKnown_(src){
+  const biz=applyBiz_(src.biz), uidv=String(src.uid||'').trim().toLowerCase(), k=storeKey_(src.name);
+  const hit=function(a){
+    if(!a) return false;
+    const ab=applyBiz_(a.biz);
+    if(biz&&ab) return ab===biz;
+    if(uidv&&String(a.uid||'').trim().toLowerCase()===uidv) return true;
+    return !!k&&storeKey_(a.name)===k;
+  };
+  const live=applicantsOf().filter(hit).map(function(a){ return {a:a,trashed:false}; });
+  const tr=(lib.trash||[]).filter(function(t){ return t.kind==='applicant'&&hit(t.data); }).map(function(t){ return {a:t.data,trashed:true}; });
+  return live.concat(tr).sort(function(x,y){ return String(y.a.date||'').localeCompare(String(x.a.date||'')); });
+}
 
 function applyRowKey_(store,at){
   return String(store||'').replace(/\s/g,'')+'|'+String(at||'').slice(0,19);
@@ -15989,7 +16013,8 @@ async function importApplicants(logEl,onDone){
   });
 
   const list=applicantsOf();
-  let added=0, filled=0;
+  const done=applyDoneOf_(), blocked=[];
+  let added=0, filled=0, already=0, doneNew=0;
   const newIds=[];
   picked.forEach(function(r){
     const store=String(r[c.store]||'').trim();
@@ -16007,15 +16032,24 @@ async function importApplicants(logEl,onDone){
     const src={name:store, owner:String(r[c.name]||'').trim(), email:String(r[c.email]||'').trim(),
       uid:String(r[c.uid]||'').trim(), license:String(r[c.lic]||'').trim(),
       biz:String(r[c.biz]||'').trim(), date:date};
-    /* 같은 약국의 같은 신청이 이미 있으면 빈 칸만 채웁니다.
-       2026-11-19 — 단, 예전 신청이 「거절」이고 이번 신청이 그 뒤 날짜면 재신청 → 새 건으로 올립니다
-       (스마트약국: 8/16 거절 → 11/5·11/19 재신청이 예전 건에 묻혀 가입 심사에 안 떴습니다) */
-    const same=list.filter(a=>storeKey_(a.name)===storeKey_(store))
-      .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
-    let ex=same[0];
-    let reapply='';
-    if(ex && ex.status==='거절' && date && String(ex.date||'')<date){ reapply=ex.date||''; ex=null; }
+    /* 이미 처리한 신청(키 목록)은 건너뜁니다 — 휴지통을 비웠거나 약국 이름을 바꿨어도 */
+    const dk=applyDoneKey_(src.biz,store,r[c.at]);
+    if(done[dk]){ already++; return; }
+    const mark=function(how){ done[dk]={at:new Date().toISOString(),name:store,date:date,how:how}; doneNew++; };
+    /* 같은 약국의 기존 신청 — 사업자번호·가입아이디·이름으로 찾습니다 (이름을 바꾼 약국 포함) */
+    const known=applyKnown_(src);
+    const top=known[0];
+    /* 거절했거나 휴지통으로 보낸 약국: 그 신청이든 그 뒤 재신청이든 다시 올리지 않습니다 (2026-12-14 유저 요청).
+       예전(11/19)엔 거절 뒤 재신청을 새 건으로 올렸는데, 휴지통으로 보낸 스마트약국이 계속 되살아났습니다 */
+    if(top&&(top.trashed||top.a.status==='거절')){
+      if(date&&String(top.a.date||'')<date) blocked.push(store+' '+date.slice(5).replace('-','/')+(top.trashed?' (휴지통)':' (거절)'));
+      mark(top.trashed?'trashed':'rejected');
+      return;
+    }
+    /* 같은 약국의 신청이 이미 있으면 빈 칸만 채웁니다 */
+    let ex=top?top.a:null;
     if(ex){
+      mark('known');
       let t=0;
       ['owner','email','uid','license','biz'].forEach(k=>{
         if(src[k] && !String(ex[k]||'').trim()){ ex[k]=src[k]; t++; }
@@ -16026,10 +16060,14 @@ async function importApplicants(logEl,onDone){
       return;
     }
     const rec=Object.assign({id:uid('ap'), status:'대기', addr:'', tel:'', birth:'',
-      bank:'', note:reapply?'재신청 (이전 신청 '+reapply+' 거절)':'', files:files, src:'신청메일'}, src);
+      bank:'', note:'', files:files, src:'신청메일', applyKey:dk}, src);
     list.push(rec); newIds.push(rec.id);
+    mark('added');
     added++;
   });
+  /* 거절·휴지통 약국의 재신청은 안 올렸다고 알려 줍니다 — 정말 받아야 하면 가입 심사에서 직접 추가 */
+  const blockedTxt=blocked.length?NLx+'거절·휴지통 약국의 신청 '+blocked.length+'건은 다시 가져오지 않았습니다: '+blocked.join(', '):'';
+  if(!added&&!filled&&doneNew){ persistLib(); }
   if(added||filled){
     list.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
     /* 새 약국이 생겼으니 약국 정보 표도 같이 채웁니다 */
@@ -16038,7 +16076,7 @@ async function importApplicants(logEl,onDone){
     if(logEl) logEl.textContent='완료 — 신규 '+added+'건'+(filled?' · 기존 보완 '+filled+'건':'')+
       (sy.filled?'\n약국 정보 '+sy.stores+'곳 자동 입력':'')+
       (dup?'\n중복(원본+전달본) '+dup+'행 건너뜀':'')+
-      (skipped?'\n테스트 신청 '+skipped+'행 제외':'');
+      (skipped?'\n테스트 신청 '+skipped+'행 제외':'')+blockedTxt;
     showToast('가입 신청 '+added+'건을 등록했습니다');
     if(shortCols&&logEl) logEl.textContent+=NLx+
       '⚠ 시트가 서류 '+c.docs.length+'장까지만 받고 있습니다 — 통장사본이 빠집니다.'+NLx+
@@ -16050,7 +16088,8 @@ async function importApplicants(logEl,onDone){
     }
   }else{
     if(logEl) logEl.textContent='새로 등록할 신청이 없습니다'+
-      (dup?' · 중복 '+dup+'행':'')+(skipped?' · 테스트 '+skipped+'행':'');
+      (already?' · 이미 처리 '+already+'건':'')+
+      (dup?' · 중복 '+dup+'행':'')+(skipped?' · 테스트 '+skipped+'행':'')+blockedTxt;
     if(shortCols&&logEl) logEl.textContent+=NLx+
       '⚠ 시트가 서류 '+c.docs.length+'장까지만 받고 있습니다 — 통장사본이 빠집니다.'+NLx+
       '   Desktop/claude/약사몰_신청메일_수집.gs 를 최신본으로 붙여넣고 setup() 을 한 번 실행하세요.'+NLx+
