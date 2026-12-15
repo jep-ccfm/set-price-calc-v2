@@ -4279,8 +4279,50 @@ function depAquaPid_(row){
 /* 아쿠아메디 입금 → 어느 달 몫인지. 전표 한 장과 금액이 같으면 그 달,
    아니면 그 약국의 안 받은 달부터 차례로 채웁니다 (생생온누리 1,493,800 = 8월 997,700 + 10월 354,200 + 초과 141,900).
    [{mk, amount}] — 넘친 돈은 마지막 달에 붙이고 over 로 표시합니다. */
-function depAquaSplit_(pid,amount,paidBy){
+/* 아쿠아메디 약국의 발주 한 건씩 — 입금은 지점·발주마다 따로 옵니다 (2026-12-15).
+   명세서(sheetDocs_)는 같은 날 여러 지점 발주를 한 장으로 묶어서(11/30 베리뉴 해운대 347,600 + 레드로드 457,600 + 홍대 105,600 = 910,800)
+   입금 금액과 맞는 전표를 못 찾고 「입금 전월」·「같은 금액의 가장 이른 달」로 붙었습니다 → 월이 바뀌는 입금(11/30 발주 → 12/1 입금)이 틀린 달로 감 */
+function depAquaOrders_(pid){
+  const g={}, sheetMk={};
+  const S=lib.aqSheet;
+  if(S&&S.rows) Object.values(S.rows).forEach(function(x){
+    if(!x||!x.mk||(x.pid||'aquamedi')!==pid) return;
+    /* 발주번호 하나에 지점이 둘 이상일 때도 있습니다(AQ261130-7951 = 해운대 347,600 + 홍대 105,600) → 지점까지 나눕니다 */
+    const k=(x.ono||x.d)+'|'+(x.recv||x.vn||'');
+    const o=g[k]||(g[k]={key:k,mk:x.mk,date:x.d||'',total:0});
+    o.total+=Number(x.tot)||0; sheetMk[x.mk]=1;
+  });
+  /* 대시보드 줄이 없는 달(9월까지 명세서 PDF)은 원장 명세서 한 장 = 발주 한 건 */
+  docMonthsOf_(pid).forEach(function(m){
+    if(sheetMk[m]||!/^\d{4}-\d{2}$/.test(m)) return;
+    docsOf_(pid,m).forEach(function(d,i){ const k='doc|'+m+'|'+(d.serial||i); g[k]={key:k,mk:m,date:d.date||'',total:d.total||0}; });
+  });
+  return Object.keys(g).map(function(k){ g[k].total=Math.round(g[k].total); return g[k]; })
+    .sort(function(a,b){ return String(a.date).localeCompare(String(b.date)); });
+}
+/* 이미 입금이 붙은 발주 — 입금 기록에 발주 열쇠(doc)가 있으면 그것, 없으면(예전 기록) 같은 달·같은 금액 발주 중 이른 것 */
+function depAquaClaimed_(pid,orders,skipId){
+  const name=pharmInfoOf(pid).name||pid, used={};
+  depositsOf('aquamedi').filter(function(d){ return d.store===name&&d.id!==skipId; })
+    .slice().sort(function(a,b){ return String(a.date).localeCompare(String(b.date)); })
+    .forEach(function(d){
+      if(d.doc){ used[d.doc]=1; return; }
+      const amt=Math.round(Number(d.amount)||0);
+      const o=orders.filter(function(o){ return !used[o.key]&&o.mk===d.mk&&o.total===amt; })[0];
+      if(o) used[o.key]=1;
+    });
+  return used;
+}
+/* 입금과 금액이 같고 아직 입금이 안 붙은 발주 중 입금일에 가장 가까운(그 전) 것 */
+function depAquaPick_(pid,amount,date,skipId){
+  const orders=depAquaOrders_(pid), used=depAquaClaimed_(pid,orders,skipId);
+  const c=orders.filter(function(o){ return !used[o.key]&&o.total===amount&&(!date||!o.date||o.date<=date); });
+  return c.length?c[c.length-1]:null;
+}
+function depAquaSplit_(pid,amount,paidBy,date){
   const name=pharmInfoOf(pid).name||pid;
+  const pk=depAquaPick_(pid,amount,date);
+  if(pk) return [{mk:pk.mk,amount:amount,doc:pk.key}];
   const months=docMonthsOf_(pid).filter(function(m){ return /^\d{4}-\d{2}$/.test(m); }).sort();
   const paidOf=function(m){ return depositsOf('aquamedi').filter(function(d){ return d.mk===m&&d.store===name; }).reduce(function(a,d){ return a+(Number(d.amount)||0); },0)+(paidBy[m]||0); };
   /* 같은 금액 전표가 여러 달에 있으면(베리뉴 457,600 · 생생온누리 354,200 처럼 같은 구성 재발주)
@@ -4392,7 +4434,7 @@ async function importDeposits(files, logEl, onDone){
         const apid=id==='aquamedi'?depAquaPid_(row):null;
         if(apid){
           const nm=pharmInfoOf(apid).name||apid;
-          const parts=depAquaSplit_(apid,row.amount,paidBy[apid]=paidBy[apid]||{});
+          const parts=depAquaSplit_(apid,row.amount,paidBy[apid]=paidBy[apid]||{},row.date);
           const last=parts[parts.length-1];
           if(last&&last.over){
             const rf=refunds.filter(r=>!r.used&&r.amount===last.over&&r.date>=row.date&&depAquaPid_(r)===apid)[0];
@@ -4401,7 +4443,7 @@ async function importDeposits(files, logEl, onDone){
           parts.filter(p=>p.amount>0).forEach(p=>{
             const mk=p.mk||depMonthOf(row);
             paidBy[apid][mk]=(paidBy[apid][mk]||0)+p.amount;
-            list.push(Object.assign({id:uid('dep'),amount:p.amount,mk:mk,store:nm},base,
+            list.push(Object.assign({id:uid('dep'),amount:p.amount,mk:mk,store:nm},p.doc?{doc:p.doc}:{},base,
               parts.length>1||p.note||p.over?{memo:base.memo+' · '+[parts.length>1?'입금 '+fmt(row.amount)+'원 중 '+mkLabel(mk)+'분':'',p.note||'',p.over?'초과 '+fmt(p.over)+'원':''].filter(Boolean).join(' · ')}:{}));
             log.push('✓ '+row.date+' 아쿠아메디 · '+nm+' '+mkLabel(mk)+' '+fmt(p.amount)+'원'+(p.note?' ('+p.note+')':''));
           });
