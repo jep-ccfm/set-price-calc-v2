@@ -5378,6 +5378,139 @@ async function settleDownload(ch,custs,f,t,btn){
   }catch(e){ showToast((e&&e.message)||'PDF 를 만들지 못했습니다'); console.error(e); }
   finally{ if(btn){ btn.disabled=false; btn.textContent=label; } }
 }
+/* ============================================================
+   전표별 거래명세서 (2026-12-15) — 이카운트 해지 대비
+   재무가 이카운트ERP 를 해지합니다(12/15 박예진님). 지금까지 이카운트에서 뽑던
+   「YYYY.MM.DD_지점.pdf」 전표별 거래명세서를 같은 양식으로 여기서 만듭니다.
+   데이터 = 이카운트 판매입력 패널과 같은 줄(ecLines_) — 같은 날 · 같은 거래처 = 한 전표.
+   양식 = 이카운트 거래명세서: A4 한 장에 같은 명세서 2부(점선 위·아래),
+          일련번호 「YYYY/MM/DD -순번」, 금액 한글 표기, 품목 12줄 칸, 하단 수량·공급가액·VAT·합계·인수.
+   파일 이름 = 주문(발주)일 기준 「2026.10.06~10.07_부산점.pdf」 (이카운트에서 받던 이름 그대로).
+   ============================================================ */
+const STMT_SUPPLIER_TEL='01063835936';   /* 이카운트 거래명세서 공급자 TEL 칸에 찍히던 번호 그대로 */
+const STMT_ROWS=12;
+function stmtVouchers_(lines){
+  const g={}, order=[];
+  lines.forEach(function(o){
+    if(o.ask) return;   /* 테스터 섞임을 아직 안 정한 줄은 뺍니다 */
+    const k=o.date+'|'+(o.vcode||o.vname);
+    if(!g[k]){ g[k]={date:o.date,seq:o.seq||1,vcode:o.vcode||'',vname:o.vname||'',lines:[],od:{}}; order.push(k); }
+    g[k].lines.push(o);
+    const re=/(?:주문|발주)\s*(\d{4}-\d{2}-\d{2})/g; let m, hit=false;
+    while((m=re.exec(String(o.memo||'')))){ g[k].od[m[1]]=1; hit=true; }
+    if(!hit) g[k].od[o.date]=1;
+  });
+  return order.map(function(k){
+    const v=g[k];
+    v.t=v.lines.reduce(function(a,o){ a.qty+=Number(o.qty)||0; a.supply+=Number(o.supply)||0; a.vat+=Number(o.vat)||0; return a; },{qty:0,supply:0,vat:0});
+    v.t.total=v.t.supply+v.t.vat;
+    return v;
+  });
+}
+/* 「레디영약국(부산점)」 → 부산점 · 약국은 상호 그대로 */
+function stmtShort_(v){ const m=/\(([^()]+)\)\s*$/.exec(String(v.vname||'')); return (m?m[1]:String(v.vname||v.vcode||'거래처')).trim(); }
+function stmtFileName_(v){
+  const ds=Object.keys(v.od).sort(); const a=ds[0]||v.date, b=ds[ds.length-1]||v.date;
+  const dot=function(d){ return d.replace(/-/g,'.'); };
+  const per=a===b?dot(a):dot(a)+'~'+b.slice(5).replace('-','.');
+  return per+'_'+stmtShort_(v).replace(/[\\/:*?"<>|]/g,'');
+}
+function stmtCopyHtml_(v){
+  const S=SETTLE_SUPPLIER, e=settleEsc_, fm=function(x){ return fmt(x); };
+  let rows='';
+  v.lines.forEach(function(o){
+    rows+='<tr><td>'+e(String(o.date).slice(5).replace('-','/'))+'</td><td class="l">'+e(o.ecName||o.item)+'</td>'+
+      '<td>'+fm(o.qty)+'개</td><td>'+fm(o.unit)+'</td><td>'+fm(o.supply)+'</td><td>'+fm(o.vat)+'</td></tr>';
+  });
+  for(let i=v.lines.length;i<STMT_ROWS;i++) rows+='<tr class="em"><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
+  return '<div class="cp">'+
+    '<div class="hd"><div class="hl"><div class="tt">거래명세서</div>'+
+      '<div class="rc"><div class="rn">'+e(v.vname||v.vcode)+' 貴 中</div><div class="rt">☎</div></div></div>'+
+    '<table class="sp"><tr><th rowspan="4" class="v">공<br>급<br>자</th><th>일련번호</th><td>'+e(v.date.replace(/-/g,'/'))+' -'+v.seq+'</td><th>TEL</th><td>'+e(STMT_SUPPLIER_TEL)+'</td></tr>'+
+      '<tr><th>사업자등록<br>번호</th><td>'+e(S.bizNo)+'</td><th>성명</th><td>'+e(String(S.ceo).replace(/,\s*/g,','))+'</td></tr>'+
+      '<tr><th>상호</th><td colspan="3">'+e(S.name)+'</td></tr>'+
+      '<tr><th>주소</th><td colspan="3">'+e(S.addr)+'</td></tr></table></div>'+
+    '<div class="am"><span>금&nbsp;&nbsp;액 : '+wonKorean(v.t.total)+'원 정</span><span>(₩'+fm(v.t.total)+')</span></div>'+
+    '<table class="it"><thead><tr><th style="width:9%">일자</th><th>품목명[규격]</th><th style="width:7%">수량(단위<br>포함)</th><th style="width:8%">단가</th><th style="width:10%">공급가액</th><th style="width:9%">부가세</th></tr></thead>'+
+      '<tbody>'+rows+'</tbody></table>'+
+    '<table class="ft"><tr><th>수량</th><td>'+fm(v.t.qty)+'</td><th>공급가액</th><td>'+fm(v.t.supply)+'</td><th>VAT</th><td>'+fm(v.t.vat)+'</td>'+
+      '<th>합계</th><td>'+fm(v.t.total)+'</td><th>인수</th><td>인</td></tr></table>'+
+  '</div>';
+}
+const STMT_RULES=[
+  ['.spg','width:794px;background:#fff;padding:40px 34px;box-sizing:border-box;font-family:"Malgun Gothic",sans-serif;color:#111'],
+  ['.spg *','box-sizing:border-box'],
+  ['.cut','border-top:1px dashed #999;margin:46px 0 44px'],
+  ['.hd','display:flex;gap:22px;align-items:flex-start'],
+  ['.hl','flex:1'],
+  ['.tt','text-align:center;font-size:27px;font-weight:800;margin:12px 0 14px;letter-spacing:.04em'],
+  ['.rc','border:1.5px solid #111;height:62px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;font-size:12px;font-weight:700'],
+  ['.rt','font-weight:400'],
+  ['table','border-collapse:collapse'],
+  ['.sp','width:390px;border:1.5px solid #111'],
+  ['.sp th,.sp td','border:1px solid #777;padding:4px 6px;font-size:12px;height:30px'],
+  ['.sp th','background:#f2f2f2;font-weight:700;text-align:center;white-space:nowrap;line-height:1.15'],
+  ['.sp th.v','width:22px;background:#fff;line-height:1.5'],
+  ['.am','display:flex;justify-content:space-between;border:2px solid #111;padding:6px 16px;margin:10px 0 8px;font-size:16px;font-weight:800'],
+  ['.it','width:100%'],
+  ['.it th,.it td','border:1px solid #999;font-size:10.5px;padding:2px 4px;height:21px;text-align:right;white-space:nowrap'],
+  ['.it th','background:#f2f2f2;text-align:center;font-weight:700;line-height:1.1'],
+  ['.it td:first-child','text-align:center'],
+  ['.it td.l','text-align:left;white-space:normal'],
+  ['.ft','width:100%;margin-top:6px;border:1.5px solid #111'],
+  ['.ft th,.ft td','border:1px solid #777;font-size:11.5px;padding:3px 6px;text-align:right'],
+  ['.ft th','background:#f2f2f2;text-align:center;font-weight:800;white-space:nowrap']
+];
+function stmtCss_(pfx){ return STMT_RULES.map(function(r){ return r[0].split(',').map(function(x){ return pfx+x.trim(); }).join(',')+'{'+r[1]+'}'; }).join(''); }
+/* 한 전표 → PDF. 품목이 칸(12줄)을 넘으면 1부씩 따로 한 장에 */
+async function stmtPdfBlob_(v){
+  const one=stmtCopyHtml_(v);
+  const long=v.lines.length>STMT_ROWS;
+  const pages=long?['<div class="spg">'+one+'</div>','<div class="spg">'+one+'</div>']
+                  :['<div class="spg">'+one+'<div class="cut"></div>'+one+'</div>'];
+  const host=document.createElement('div'); host.className='stmd';
+  host.style.cssText='position:fixed;left:-12000px;top:0;width:794px;background:#fff;z-index:-1;';
+  host.innerHTML='<style>'+stmtCss_('.stmd ')+'</style>'+pages.join('');
+  document.body.appendChild(host);
+  try{
+    const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait',compress:true});
+    const els=host.querySelectorAll('.spg');
+    for(let i=0;i<els.length;i++){
+      const cv=await html2canvas(els[i],{scale:2,backgroundColor:'#ffffff',logging:false});
+      let w=210, h=cv.height*210/cv.width;
+      if(h>297){ w=w*297/h; h=297; }
+      if(i) pdf.addPage();
+      pdf.addImage(cv.toDataURL('image/jpeg',0.92),'JPEG',(210-w)/2,0,w,h);
+    }
+    return pdf.output('blob');
+  }finally{ host.remove(); }
+}
+/* 한 달 · 한 채널 → 「N월 ○○ 거래명세서」 폴더 ZIP (전표 하나면 PDF 한 장) */
+async function stmtDownload(chId,mk,lines,btn){
+  if(chId==='hk'){ showToast('홍콩은 거래명세서가 없습니다 — 발주서·세금계산서·구매확인서로 움직입니다'); return; }
+  const vs=stmtVouchers_(lines||[]);
+  if(!vs.length){ showToast('거래명세서를 만들 전표가 없습니다'); return; }
+  const label=btn?btn.textContent:'';
+  const chName=(EC_CH.filter(function(c){ return c.id===chId; })[0]||{label:chId}).label;
+  const folder=parseInt(mk.slice(5,7),10)+'월 '+chName+' 거래명세서';
+  try{
+    if(btn){ btn.disabled=true; btn.textContent='PDF 만드는 중…'; }
+    await settleLoadLibs_();
+    if(vs.length===1){
+      settleSave_(await stmtPdfBlob_(vs[0]), stmtFileName_(vs[0])+'.pdf');
+      showToast('「'+stmtFileName_(vs[0])+'.pdf」 를 받았습니다'); return;
+    }
+    const zip=new window.JSZip(), used={};
+    for(let i=0;i<vs.length;i++){
+      if(btn) btn.textContent='PDF 만드는 중… '+(i+1)+'/'+vs.length;
+      let nm=stmtFileName_(vs[i]), n=2; while(used[nm]) nm=stmtFileName_(vs[i])+'_'+(n++); used[nm]=1;
+      zip.file(folder+'/'+nm+'.pdf', await stmtPdfBlob_(vs[i]));
+    }
+    settleSave_(await zip.generateAsync({type:'blob'}), folder+'.zip');
+    showToast(vs.length+'장을 「'+folder+'.zip」 으로 받았습니다');
+  }catch(e){ showToast((e&&e.message)||'PDF 를 만들지 못했습니다'); console.error(e); }
+  finally{ if(btn){ btn.disabled=false; btn.textContent=label; } }
+}
 /* 채널 엑셀 — 요약 시트 + 거래처마다 한 시트 */
 function settleXlsx(ch,custs,f,t){
   if(!xlsxReady()){ showToast('엑셀 라이브러리 로드 실패 (인터넷 확인)'); return; }
@@ -9455,7 +9588,12 @@ function buildEcountPanel_(){
       todo.forEach(function(o){ D[o.key]=at; DT[o.key]=o.date; });
       persistLib(); showToast(todo.length+'줄을 올린 걸로 표시했습니다'); draw();
     });
-    tools.append(cb,xb,mb);
+    const sb2=document.createElement('button');sb2.className='icon-btn';sb2.textContent='📄 거래명세서 PDF';
+    sb2.title='이카운트에서 뽑던 전표별 거래명세서 양식 그대로 — 이 달 · 이 채널의 모든 전표(올린 것 포함, 끈 거래처 제외)를 ZIP 으로 받습니다';
+    sb2.addEventListener('click',function(){
+      stmtDownload(ecView.ch,ecView.mk,res.lines.filter(function(o){ return !ecView.off[vk(o)]; }),sb2);
+    });
+    tools.append(cb,xb,mb,sb2);
     if(done){
       const tg=document.createElement('button');tg.className='icon-btn';
       tg.textContent=ecView.showDone?'올린 것 숨기기':'올린 것도 보기 ('+done+')';
