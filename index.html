@@ -1063,6 +1063,7 @@
       <button class="nav-item" data-view="ch_barofarm"><span class="ic">🛒</span>바로팜</button>
       <button class="nav-item" data-view="ch_pharmmall"><span class="ic">🏬</span>자사몰 약사 전용관</button>
       <button class="nav-item" data-view="ch_aquamedi"><span class="ic">💧</span>아쿠아메디</button>
+      <button class="nav-item" data-view="ch_direct"><span class="ic">🤝</span>직거래 약국</button>
       <button class="nav-item" data-view="ch_influencer"><span class="ic">🎁</span>인플루언서</button>
       <div class="nav-section">부가기능</div>
       <button class="nav-item" data-view="ch_sample"><span class="ic">🧴</span>내부샘플<span class="badge" id="badge-sample" hidden>0</span></button>
@@ -11774,9 +11775,107 @@ const CHANNELS=[
   {key:'ch_barofarm',id:'barofarm',name:'바로팜',ic:'🛒',desc:'약국 유통 플랫폼 바로팜 — 채널 판매가와 발주·거래 내역을 관리합니다.'},
   {key:'ch_pharmmall',id:'pharmmall',name:'자사몰 약사 전용관',ic:'🏬',desc:'자사몰 내 약사 전용관 — 채널 판매가와 발주·거래 내역을 관리합니다.'},
   {key:'ch_aquamedi',id:'aquamedi',name:'아쿠아메디',ic:'💧',desc:'아쿠아메디 소속 약국 — 발주·거래 내역과 서류를 약국별로 관리합니다.'},
+  {key:'ch_direct',id:'direct',name:'직거래 약국',ic:'🤝',desc:'아쿠아메디·플랫폼을 거치지 않고 우리와 직접 계약한 개인약국 — 약국별 계약 상태·입점 품목·단가와 발주·명세서·입금을 관리합니다.'},
   {key:'ch_influencer',id:'influencer',name:'인플루언서',ic:'🎁',desc:'인플루언서 체험단 — 「매장 수령」 제품을 레디영 지점으로 보내고 출고일·송장을 체험단 시트에 남깁니다.'},
   {key:'ch_sample',id:'sample',name:'내부샘플',ic:'🧴',desc:'사무실 샘플 재고 — 출고·대여(촬영 등)·입고를 한곳에 적고, 기준 미만이면 주문 필요로 알려 줍니다.',eyebrow:'부가기능'}
 ];
+/* 직거래 약국 (2026-12-17) — 약국 · 계약 상태 · 입점 품목 · 단가 · 결제 조건은
+   모두 공용 저장(lib.directPharms)에만 둡니다. 거래 조건을 공개 코드에 적지 않습니다. */
+const DIRECT_STATUS=['협의 중','계약 진행','거래 중','거래 종료'];
+function directPharms_(){ lib.directPharms=lib.directPharms||[]; return lib.directPharms; }
+function buildDirectPharms_(){
+  const wrap=document.createElement('div');
+  const ed=canEdit();
+  const names=PRICE_LIST.map(function(r){ return r[1]; });
+  function save(){ persistLib(); }
+  function draw(){
+    wrap.innerHTML='';
+    const list=directPharms_();
+    const nt=document.createElement('div');nt.className='hint';nt.style.margin='0 0 10px';
+    nt.innerHTML='약국마다 <b>계약 상태 · 입점 품목 · 단가(VAT 포함) · 결제 조건</b>을 적어 두면 팀이 같은 기준으로 발주를 받아요. '+
+      '공급가액은 VAT 포함 단가 ÷ 1.1 로 자동 계산돼요. 계약서·약정서 원본은 ④ 서류 보관함에 올려 주세요.'+
+      (ed?'':'<br>🔒 보기 전용 — 수정하려면 편집 권한 계정으로 로그인하세요.');
+    wrap.appendChild(nt);
+    if(ed){
+      const add=document.createElement('button');add.type='button';add.className='add-row-btn';add.style.margin='0 0 12px';
+      add.textContent='＋ 직거래 약국 추가';
+      add.addEventListener('click',function(){
+        openModal({title:'직거래 약국 추가',desc:'약국 이름 (예: 성수 ○○약국)',value:'',confirmText:'추가',onConfirm:function(v){
+          v=String(v||'').trim(); if(!v) return;
+          if(list.some(function(x){ return x.name===v; })){ showToast('이미 있는 약국입니다'); return; }
+          list.push({id:uid('dp'),name:v,status:'협의 중',since:'',terms:'',items:[],memo:'',addedAt:new Date().toISOString().slice(0,10)});
+          save(); draw(); showToast(v+' 추가했습니다');
+        }});
+      });
+      wrap.appendChild(add);
+    }
+    if(!list.length){
+      const e=document.createElement('div');e.className='empty-box';e.style.margin='0';
+      e.innerHTML='아직 등록한 직거래 약국이 없습니다.';wrap.appendChild(e);return;
+    }
+    list.forEach(function(ph){
+      const card=document.createElement('div');card.className='panel';card.style.cssText='padding:14px 16px;margin-bottom:12px;';
+      const top=document.createElement('div');top.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;';
+      const nm=document.createElement('div');nm.style.cssText='font-size:15px;font-weight:800;margin-right:auto;';nm.textContent=ph.name;top.appendChild(nm);
+      const st=document.createElement('select');st.disabled=!ed;
+      st.style.cssText='padding:5px 8px;border:1px solid var(--line);border-radius:7px;font-family:inherit;font-size:12.5px;font-weight:700;';
+      DIRECT_STATUS.forEach(function(x){ const o=document.createElement('option');o.value=x;o.textContent=x;st.appendChild(o); });
+      st.value=ph.status||'협의 중';
+      st.addEventListener('change',function(){ ph.status=st.value; save(); });
+      top.appendChild(st);
+      if(ed){
+        const rn=document.createElement('button');rn.type='button';rn.className='icon-btn';rn.textContent='이름 수정';
+        rn.addEventListener('click',function(){ openModal({title:'약국 이름 수정',value:ph.name,confirmText:'변경',onConfirm:function(v){ v=String(v||'').trim(); if(!v) return; ph.name=v; save(); draw(); }}); });
+        top.appendChild(rn);
+      }
+      card.appendChild(top);
+      function field(label,key,ph0,wide){
+        const row=document.createElement('label');row.style.cssText='display:flex;gap:8px;align-items:center;margin:0 0 8px;font-size:12.5px;';
+        const l=document.createElement('span');l.style.cssText='width:76px;flex:none;color:var(--ink-soft);font-weight:700;';l.textContent=label;
+        const i=document.createElement(wide?'textarea':'input');if(!wide)i.type='text';i.value=ph[key]||'';i.placeholder=ph0;i.disabled=!ed;
+        i.style.cssText='flex:1;padding:6px 9px;border:1px solid var(--line);border-radius:7px;font-family:inherit;font-size:12.5px;'+(wide?'min-height:46px;resize:vertical;':'');
+        i.addEventListener('change',function(){ ph[key]=i.value.trim(); save(); });
+        row.append(l,i);card.appendChild(row);
+      }
+      field('거래 시작','since','예: 2026-12-22 초도 발주');
+      field('결제 조건','terms','예: 월말 마감 → 익월 10일 입금 · 배송비 우리 부담');
+      /* 입점 품목 · 단가 */
+      const tw=document.createElement('div');tw.style.cssText='overflow-x:auto;margin:4px 0 8px;';
+      const t=document.createElement('table');t.className='led-table';t.style.minWidth='460px';
+      t.innerHTML='<thead><tr><th>입점 품목</th><th style="text-align:right;">단가 (VAT 포함)</th><th style="text-align:right;">공급가액</th><th style="text-align:right;">부가세</th>'+(ed?'<th style="width:34px;"></th>':'')+'</tr></thead>';
+      const tb=document.createElement('tbody');
+      (ph.items=ph.items||[]).forEach(function(it,ix){
+        const tr=document.createElement('tr');
+        const sup=it.price?Math.round(it.price/1.1):0;
+        tr.innerHTML='<td>'+it.name+'</td><td style="text-align:right;font-family:var(--mono);font-weight:700;">'+(it.price?fmt(it.price):'-')+'</td>'+
+          '<td style="text-align:right;font-family:var(--mono);">'+(sup?fmt(sup):'-')+'</td><td style="text-align:right;font-family:var(--mono);">'+(sup?fmt(it.price-sup):'-')+'</td>';
+        if(ed){ const td=document.createElement('td');const x=document.createElement('button');x.type='button';x.className='del-btn';x.textContent='×';
+          x.addEventListener('click',function(){ if(!confirm('「'+it.name+'」을 입점 품목에서 뺄까요?'))return; ph.items.splice(ix,1); save(); draw(); });
+          td.appendChild(x);tr.appendChild(td); }
+        tb.appendChild(tr);
+      });
+      if(!ph.items.length){ const tr=document.createElement('tr');tr.innerHTML='<td colspan="'+(ed?5:4)+'" style="color:var(--ink-mute);">입점 품목을 추가해 주세요</td>';tb.appendChild(tr); }
+      t.appendChild(tb);tw.appendChild(t);card.appendChild(tw);
+      if(ed){
+        const ar=document.createElement('div');ar.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px;';
+        const si=document.createElement('select');si.style.cssText='flex:1;min-width:200px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;font-family:inherit;font-size:12.5px;';
+        si.innerHTML='<option value="">품목 선택</option>'+names.filter(function(n){ return !ph.items.some(function(x){ return x.name===n; }); }).map(function(n){ return '<option>'+n+'</option>'; }).join('');
+        const pi=document.createElement('input');pi.type='number';pi.placeholder='VAT 포함 단가';pi.style.cssText='width:130px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;font-family:var(--mono);font-size:12.5px;';
+        const ab=document.createElement('button');ab.type='button';ab.className='icon-btn';ab.textContent='＋ 품목';
+        ab.addEventListener('click',function(){
+          const n=si.value, v=Math.round(parseFloat(pi.value)||0);
+          if(!n){ showToast('품목을 고르세요'); return; } if(!v){ showToast('단가를 넣으세요'); return; }
+          ph.items.push({name:n,price:v}); save(); draw();
+        });
+        ar.append(si,pi,ab);card.appendChild(ar);
+      }
+      field('메모','memo','입점 협의·발주 특이사항 등',true);
+      wrap.appendChild(card);
+    });
+  }
+  draw();
+  return wrap;
+}
 /* 아쿠아메디 소속 약국 — 붙박이 둘 + 나중에 넣은 곳 */
 function aquamediPharms(){
   return PHARMS_().map(function(x){
@@ -13000,6 +13099,23 @@ function renderChannel(view){
     g4.body.appendChild(buildChannelGeo('pharmmall','자사몰'));
     box.appendChild(g4.group);
     box.appendChild(buildChDocs_('pharmmall',5));
+    return;
+  }
+  if(meta.id==='direct'){
+    /* ① 약국(계약·단가) → ② 발주 → ③ 돈 → ④ 서류 (2026-12-17 신설, 첫 약국 미모미) */
+    const dp=directPharms_();
+    const live=dp.filter(function(x){ return x.status!=='거래 종료'; }).length;
+    const g1=groupBox(1,'🏥 직거래 약국 · 계약 · 단가',
+      dp.length?(live+'곳'+(dp.length>live?' (종료 '+(dp.length-live)+')':'')):'<span style="color:var(--ink-mute);">아직 없음</span>',
+      'setPriceCalc:grpDr1',true);
+    g1.body.appendChild(buildDirectPharms_());
+    box.appendChild(g1.group);
+    const oN=(ordersOf('direct')||[]).length;
+    const g2=groupBox(2,'📦 발주',oN?('발주 '+oN+'건'):'<span style="color:var(--ink-mute);">없음</span>','setPriceCalc:grpDr2',false);
+    g2.body.appendChild(buildOrders(meta.id,view));
+    box.appendChild(g2.group);
+    box.appendChild(moneyGroup(3,meta.id,{},'거래명세서 (월별 집계)','setPriceCalc:grpDr3'));
+    box.appendChild(buildChDocs_('direct',4));
     return;
   }
   /* 위 세 채널은 저마다 묶음으로 끝냅니다 — 아래는 새 채널이 생겼을 때의 기본형입니다 */
