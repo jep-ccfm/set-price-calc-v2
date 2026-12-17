@@ -7492,8 +7492,8 @@ function sboOrderBtn_(chId,getRows){
             String.fromCharCode(10,10)+'[확인] 이 주문은 빼고 받기   [취소] 그만두기 (목록에서 「받기 / 안 받기」를 먼저 정하세요)')) return;
         rows=rows.filter(function(r){ return !r.holdWait; });
       }
-      /* 레디영 지점 자체(ready)는 2km 대상이 아닙니다 */
-      if(chId!=='ready'&&chId!=='influencer'){
+      /* 레디영 지점 자체(ready)는 2km 대상이 아닙니다 · 바로팜은 2km 안이어도 출고 가능해 묻지 않습니다 (2026-12-17) */
+      if(chId!=='ready'&&chId!=='influencer'&&chId!=='barofarm'){
         b.textContent='2km 판정 중…';
         const jr=await autoJudge_(rows.map(function(r){ return r.addr; }));
         if(jr.done) got=true;
@@ -7809,9 +7809,9 @@ async function importMailOrders_(){
   catch(e){ out.push('   레디영 발주 메일 — 읽지 못했습니다 ('+(e.message||'')+')'); }
   try{ await importMallSheet(l2,null); out.push('   자사몰 주문 메일 — '+first(l2)); }
   catch(e){ out.push('   자사몰 주문 메일 — 읽지 못했습니다 ('+(e.message||'')+')'); }
-  /* 레디영 2km — 아직 안 나간 자사몰·바로팜 주문 약국과 아쿠아메디 소속 약국 */
+  /* 레디영 2km — 아직 안 나간 자사몰 주문 약국과 아쿠아메디 소속 약국 (바로팜은 2km 상관없음, 2026-12-17) */
   try{
-    const left=mallOrderRows(null,false).concat(bfOrderRows(null,false));
+    const left=mallOrderRows(null,false);
     const aq=aquaAdded().map(function(x){ const inf=pharmInfoOf(x.pid); return inf.ship||inf.addr||''; });
     const jr=await autoJudge_(left.map(function(r){ return r.addr; }).concat(aq));
     const ng=geoNgText_(left);
@@ -10211,8 +10211,9 @@ function buildShipOrderList_(ch,storeName){
   }
   wrap.appendChild(h);
   {
-    const ng=geoNgText_(rows.filter(function(r){ return !r.shipped; }));
-    const un=[...new Set(rows.filter(function(r){ return !r.shipped&&r.addr&&!geoJudgeOf_(r.addr); }).map(function(r){ return r.store; }))];
+    /* 바로팜은 2km 안이어도 출고 가능 — 안내창을 띄우지 않습니다 (2026-12-17) */
+    const ng=isBf?[]:geoNgText_(rows.filter(function(r){ return !r.shipped; }));
+    const un=isBf?[]:[...new Set(rows.filter(function(r){ return !r.shipped&&r.addr&&!geoJudgeOf_(r.addr); }).map(function(r){ return r.store; }))];
     if(ng.length||un.length){
       const gw=document.createElement('div');
       gw.style.cssText='margin:-2px 0 10px;padding:8px 11px;border-radius:8px;font-size:12.5px;'+
@@ -10303,7 +10304,7 @@ function buildShipOrderList_(ch,storeName){
       if(i===0){
         tr.innerHTML=
           '<td rowspan="'+g.items.length+'" style="white-space:nowrap;vertical-align:top;">'+(g.date||'-')+'</td>'+
-          '<td rowspan="'+g.items.length+'" style="vertical-align:top;'+((geoJudgeOf_(g.addr)||{}).ok===false?'background:#FDECEA;':'')+'"><b>'+g.store+'</b>'+geoBadge_(g.addr)+'</td>'+
+          '<td rowspan="'+g.items.length+'" style="vertical-align:top;'+(!isBf&&(geoJudgeOf_(g.addr)||{}).ok===false?'background:#FDECEA;':'')+'"><b>'+g.store+'</b>'+(isBf?'':geoBadge_(g.addr))+'</td>'+
           '<td rowspan="'+g.items.length+'" style="font-size:12px;color:var(--ink-soft);vertical-align:top;">'+(g.addr||'-')+'</td>'+
           '<td rowspan="'+g.items.length+'" style="white-space:nowrap;vertical-align:top;">'+(g.tel||'-')+'</td>';
       }
@@ -13444,15 +13445,14 @@ async function importBarofarm(id,files,logEl,onDone){
     const addrs=[];
     Object.keys(led.months).forEach(function(m){ (led.months[m].docs||[]).forEach(function(d){ if(d.meta&&d.meta.배송지) addrs.push(d.meta.배송지); }); });
     const jr=await autoJudge_(addrs);
-    const ng=geoNgText_(bfOrderRows(null,false));
-    geoTxt=(jr.nokey?'\n· 2km 판정 못 함 — 이 PC에 VWorld 키 없음':(jr.done?'\n· 2km 판정 '+jr.done+'곳':''))+
-      (ng.length?'\n⛔ 출고할 주문 중 레디영 2km 이내: '+ng.join(', '):'');
+    /* 좌표만 받아 둡니다(약국 지도용). 바로팜은 2km 상관없어 ⛔ 안내는 하지 않습니다 (2026-12-17) */
+    geoTxt='';
   }catch(e){}
   logEl.textContent='완료 — 등록 '+ok+'건'+(dup?' · 중복 '+dup+'건':'')+(fail?' · 실패 '+fail+'건':'')+
     (skipC?' · 주문취소로 뺀 주문 '+skipC+'건 건너뜀':'')+geoTxt+'\n'+log.join('\n');
   const bfHold=(id==='barofarm')?[...new Set(holdWaitRows_('barofarm').map(function(r){ return r.store; }))]:[];
   if(bfHold.length) logEl.textContent+='\n⏸ 받을지 확인할 주문: '+bfHold.join(', ');
-  showToast('바로팜 주문 '+ok+'건이 등록되었습니다'+(geoTxt.indexOf('⛔')>=0?' — ⛔ 2km 이내 약국 있음':'')+(bfHold.length?' — ⏸ 받을지 확인: '+bfHold.join(', '):''));
+  showToast('바로팜 주문 '+ok+'건이 등록되었습니다'+(bfHold.length?' — ⏸ 받을지 확인: '+bfHold.join(', '):''));
   if(onDone)onDone();
   /* 주문 전체 취소 — 전에 올린 주문이 이번 엑셀에서 통째로 빠졌으면 물어봅니다.
      ① 엑셀에 「취소」로만 찍힌 주문  ② 엑셀이 덮는 주문일 안인데 아예 없고, 아직 안 나간 주문 */
