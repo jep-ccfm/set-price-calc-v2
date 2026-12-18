@@ -3369,7 +3369,7 @@ function buildRyShipList(){
   const t=document.createElement('table');t.className='led-table';t.style.minWidth='900px';
   t.innerHTML='<thead><tr>'+RY_SHIP_COLS.map(function(c){
     return '<th style="width:'+c[2]+'px;'+(c[0]==='qty'?'text-align:right;':'')+'">'+c[1]+'</th>'; }).join('')+
-    '<th style="width:34px;"></th></tr></thead>';
+    '<th style="width:104px;"></th><th style="width:34px;"></th></tr></thead>';
   const tb=document.createElement('tbody');
   shipGroups(rows).forEach(function(g){
     g.items.forEach(function(r,i){
@@ -3389,6 +3389,15 @@ function buildRyShipList(){
       const ti=document.createElement('td');ti.textContent=r.item;ti.style.fontSize='12.5px';
       const tq=document.createElement('td');tq.className='num-cell';tq.textContent=r.qty;
       tr.append(ti,tq);
+      if(i===0){
+        const ts=document.createElement('td');ts.rowSpan=g.items.length;ts.style.verticalAlign='top';
+        const pre=(g.oids||[]).map(function(id){ return 'ry|ord|'+id+'|'; });
+        ts.appendChild(stmtOrderBtn_(function(b){
+          stmtForOrder_('ready',String(g.date||'').slice(0,7),function(o){
+            return pre.some(function(p){ return String(o.key||'').indexOf(p)===0; }); },b);
+        }));
+        tr.appendChild(ts);
+      }
       /* 여기서 바로 지울 수 있어야 합니다 — 발주 관리까지 내려가 찾게 하면 안 됩니다 */
       if(i===0){
         const tx=document.createElement('td');tx.rowSpan=g.items.length;tx.style.verticalAlign='top';
@@ -5534,10 +5543,21 @@ const STMT_SUPPLIER_TEL='01063835936';   /* 이카운트 거래명세서 공급�
 const STMT_ROWS=12;
 function stmtVouchers_(lines){
   const g={}, order=[];
+  /* 명세서는 지점마다 따로 — 레디영 지점 여럿이 본사 사업자번호 하나로 걸려 있어
+     「날짜 + 사업자번호」로만 묶으면 같은 날 신라면세점이 강남점 명세서에 섞였습니다 (2026-12-18).
+     갈라져 나온 명세서만 그날 마지막 번호 다음으로 일련번호를 받습니다 — 기존 번호는 그대로입니다. */
+  const maxSeq={}, seenVk={};
+  lines.forEach(function(o){ if(!o.ask) maxSeq[o.date]=Math.max(maxSeq[o.date]||0,o.seq||1); });
   lines.forEach(function(o){
     if(o.ask) return;   /* 테스터 섞임을 아직 안 정한 줄은 뺍니다 */
-    const k=o.date+'|'+(o.vcode||o.vname);
-    if(!g[k]){ g[k]={date:o.date,seq:o.seq||1,vcode:o.vcode||'',vname:o.vname||'',lines:[],od:{}}; order.push(k); }
+    const vk=o.date+'|'+(o.vcode||o.vname);
+    const k=vk+'|'+(o.vname||'');
+    if(!g[k]){
+      let sq=o.seq||1;
+      if(seenVk[vk]) sq=maxSeq[o.date]=(maxSeq[o.date]||0)+1;
+      seenVk[vk]=1;
+      g[k]={date:o.date,seq:sq,vcode:o.vcode||'',vname:o.vname||'',lines:[],od:{}}; order.push(k);
+    }
     g[k].lines.push(o);
     const re=/(?:주문|발주)\s*(\d{4}-\d{2}-\d{2})/g; let m, hit=false;
     while((m=re.exec(String(o.memo||'')))){ g[k].od[m[1]]=1; hit=true; }
@@ -5629,6 +5649,28 @@ async function stmtPdfBlob_(v){
   }finally{ host.remove(); }
 }
 /* 한 달 · 한 채널 → 「N월 ○○ 거래명세서」 폴더 ZIP (전표 하나면 PDF 한 장) */
+/* 출고할 발주 한 건 → 그 발주의 거래명세서 (2026-12-18)
+   판매입력 패널과 같은 줄(ecLines_)에서 이 발주 줄만 골라 같은 양식으로 만듭니다. */
+async function stmtForOrder_(chId,mk,pred,btn){
+  const label=btn?btn.textContent:'';
+  try{
+    if(btn){ btn.disabled=true; btn.textContent='찾는 중…'; }
+    const res=await ecLines_(chId,mk);
+    const ls=(res.lines||[]).filter(pred);
+    if(btn){ btn.disabled=false; btn.textContent=label; }
+    if(!ls.length){ showToast('이 발주의 판매입력 줄을 찾지 못했습니다 — 홈 「🧾 이카운트 판매입력」에서 확인해 주세요'); return; }
+    const miss=ls.filter(function(o){ return !o.supply; }).length;
+    if(miss&&!confirm('단가가 없는 품목이 '+miss+'줄 있습니다 (0원으로 찍힙니다). 그래도 받을까요?')) return;
+    await stmtDownload(chId,mk,ls,btn);
+  }catch(e){ if(btn){ btn.disabled=false; btn.textContent=label; } showToast((e&&e.message)||'거래명세서를 만들지 못했습니다'); }
+}
+function stmtOrderBtn_(onClick){
+  const b=document.createElement('button');b.type='button';b.className='icon-btn';
+  b.style.cssText='font-size:11.5px;padding:3px 8px;white-space:nowrap;';
+  b.textContent='📄 거래명세서';b.title='이카운트에서 받던 거래명세서 양식 그대로 이 발주만 PDF 로 받습니다';
+  b.addEventListener('click',function(){ onClick(b); });
+  return b;
+}
 async function stmtDownload(chId,mk,lines,btn){
   if(chId==='hk'){ showToast('홍콩은 거래명세서가 없습니다 — 발주서·세금계산서·구매확인서로 움직입니다'); return; }
   const vs=stmtVouchers_(lines||[]);
@@ -7498,15 +7540,24 @@ function buildAqShipList_(){
     sum.innerHTML=rows.length?'<span style="color:var(--warn);font-weight:800;">'+nO+'건 · '+rows.length+'줄</span>':'보낼 것 없음';
     if(!rows.length){ box.innerHTML='<div class="hint">보낼 발주가 없습니다 — 카톡 발주를 등록하면 여기에 뜹니다.</div>'; return; }
     const t=document.createElement('table');t.className='led-table';t.style.minWidth='820px';
-    t.innerHTML='<thead><tr><th>발주일</th><th>약국 · 지점</th><th>품목</th><th style="text-align:right;">수량</th><th>배송지</th><th>연락처</th></tr></thead>';
+    t.innerHTML='<thead><tr><th>발주일</th><th>약국 · 지점</th><th>품목</th><th style="text-align:right;">수량</th><th></th><th>배송지</th><th>연락처</th></tr></thead>';
     const tb=document.createElement('tbody');
+    const seenO={};
     rows.forEach(function(x){
       const tr=document.createElement('tr');
       tr.innerHTML='<td style="white-space:nowrap;">'+x.date+'</td><td style="white-space:nowrap;"><b>'+settleEsc_(x.store)+'</b></td>'+
         '<td>'+settleEsc_(x.item)+(x.spec?' <span style="color:var(--ink-mute);font-size:11.5px;">'+settleEsc_(x.spec)+'</span>':'')+'</td>'+
-        '<td style="text-align:right;font-weight:800;">'+fmt(x.qty)+'</td>'+
+        '<td style="text-align:right;font-weight:800;">'+fmt(x.qty)+'</td><td class="aq-stmt"></td>'+
         '<td style="font-size:12.5px;">'+(x.addr?settleEsc_(x.addr):'<span style="color:var(--warn);font-weight:700;">주소 없음</span>')+'</td>'+
         '<td style="white-space:nowrap;font-size:12.5px;">'+settleEsc_(x.tel)+'</td>';
+      /* 거래명세서 — 발주 한 건에 하나 (그 발주 첫 줄에만) */
+      if(x.oid&&!seenO[x.oid]){
+        seenO[x.oid]=1;
+        tr.querySelector('.aq-stmt').appendChild(stmtOrderBtn_(function(b){
+          stmtForOrder_('aquamedi',String(x.date||'').slice(0,7),function(o){
+            return String(o.key||'').indexOf('kk|'+x.oid+'|')===0; },b);
+        }));
+      }
       tb.appendChild(tr);
     });
     t.appendChild(tb);box.innerHTML='';box.appendChild(t);
@@ -10396,7 +10447,7 @@ function buildShipOrderList_(ch,storeName){
   }
   const t=document.createElement('table');t.className='led-table';t.style.minWidth='950px';
   t.innerHTML='<thead><tr>'+MALL_COLS.map(c=>
-    '<th style="min-width:'+c[2]+'px;'+(c[0]==='qty'?'text-align:right;':'')+'">'+c[1]+'</th>').join('')+'</tr></thead>';
+    '<th style="min-width:'+c[2]+'px;'+(c[0]==='qty'?'text-align:right;':'')+'">'+c[1]+'</th>').join('')+'<th style="width:104px;"></th></tr></thead>';
   const tb=document.createElement('tbody');
   shipGroups(rows).forEach(function(g){
     g.items.forEach(function(r,i){
@@ -10455,6 +10506,16 @@ function buildShipOrderList_(ch,storeName){
           }
           tr.children[1].appendChild(box2);
         });
+      }
+      if(i===0){
+        const ts=document.createElement('td');ts.rowSpan=g.items.length;ts.style.verticalAlign='top';
+        const sers=[...new Set(g.items.map(function(x){ return String(x.serial||''); }).filter(Boolean))];
+        const pre=sers.map(function(x){ return ch.slice(0,2)+'|'+x+'|'; });
+        if(pre.length) ts.appendChild(stmtOrderBtn_(function(b){
+          stmtForOrder_(ch,String(g.date||'').slice(0,7),function(o){
+            return pre.some(function(p){ return String(o.key||'').indexOf(p)===0; }); },b);
+        }));
+        tr.appendChild(ts);
       }
       tb.appendChild(tr);
     });
