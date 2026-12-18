@@ -1064,6 +1064,7 @@
       <button class="nav-item" data-view="ch_pharmmall"><span class="ic">🏬</span>자사몰 약사 전용관</button>
       <button class="nav-item" data-view="ch_aquamedi"><span class="ic">💧</span>아쿠아메디</button>
       <button class="nav-item" data-view="ch_direct"><span class="ic">🤝</span>직거래 약국</button>
+      <button class="nav-item" data-view="ch_owm"><span class="ic">🏛</span>옵티마 (OWM)</button>
       <button class="nav-item" data-view="ch_influencer"><span class="ic">🎁</span>인플루언서</button>
       <div class="nav-section">부가기능</div>
       <button class="nav-item" data-view="ch_sample"><span class="ic">🧴</span>내부샘플<span class="badge" id="badge-sample" hidden>0</span></button>
@@ -6972,7 +6973,11 @@ const SBO_CHANNELS=[
   {re:/레디영/,          memo:'약국 공급'},
   {re:/바로팜/,          memo:'바로팜 약국 판매'},
   {re:/자사몰/,          memo:'자사몰 약국 판매'},
-  {re:/아쿠아|개인약국/,  memo:'개인약국 판매'},
+  /* 「오프라인B2B_개인약국」 = 직거래 약국(미모미 등) · 「오프라인B2B_옵티마」 (2026-12-18 사방넷에 새로 만듦).
+     아쿠아메디(개인약국 판매)와 섞이면 아쿠아 발주 대조에 끌려가므로 먼저 갈라 둡니다 */
+  {re:/개인약국/,        memo:'직거래 약국'},
+  {re:/옵티마/,          memo:'옵티마'},
+  {re:/아쿠아/,          memo:'개인약국 판매'},
   /* 씨앤더블유 = 일본 라이브커머스(일본라방) 거래처 (2026-10-20 확인). 약국 채널이 아니라 발주·정산 대조엔 안 씁니다 */
   {re:/씨앤더블유|C\s*&\s*W|CNW|일본/i, memo:'일본라방'}
 ];
@@ -7046,7 +7051,8 @@ const SBO_CODES=[
 /* 아쿠아메디 = 사방넷 출고 엑셀에 찍힌 발주 타입 그대로 (2026-10-28 확인 — 19줄 전부 「온라인B2B_아쿠아메디」) */
 const SBO_TYPE={ready:'오프라인B2B_레디영', pharmmall:'온라인B2B_자사몰 약사전용관', barofarm:'온라인B2B_바로팜', aquamedi:'온라인B2B_아쿠아메디',
   sample:'무상출고',   /* 내부샘플 — 발주 타입은 무상출고, 관리메모1 에 「내부샘플」 (2026-11-09 사용자 확인) */
-  rysample:'오프라인B2B_레디영'}; /* 레디영 샘플 — 발주 타입은 레디영(사용자 요청 2026-11-30), 관리메모1 「레디영 샘플 · 용도」 · 주문번호 RYS…
+  rysample:'오프라인B2B_레디영',
+  owm:'오프라인B2B_옵티마', direct:'오프라인B2B_개인약국'};   /* 2026-12-18 사방넷 발주 타입 추가 (코드 31 · 32) */ /* 레디영 샘플 — 발주 타입은 레디영(사용자 요청 2026-11-30), 관리메모1 「레디영 샘플 · 용도」 · 주문번호 RYS…
                                     → 출고 엑셀을 올릴 때 이 표시로 레디영 매출(약국 공급)과 갈라 「레디영 샘플」로 담습니다 */
 /* 우리 품목명 → [상품코드, 사방넷 상품명] */
 function sboCodeMap_(so){
@@ -7598,7 +7604,7 @@ async function sboOrderXlsx(chId,rows,opt){
   });
   /* opt.dry — 파일·복사 없이 줄만 돌려줍니다 (검증용) */
   if(opt.dry) return {n:aoa.length-1, noCode:Object.keys(noCode), noZip:Object.keys(noZip), aoa:aoa};
-  const tag0=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId;
+  const tag0=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId==='owm'?'옵티마':chId==='direct'?'직거래약국':chId;
   /* 표 복사 — 제목줄 없이 사방넷 발주등록 칸 순서 그대로 */
   if(opt.copy){
     const nc0=Object.keys(noCode), nz0=Object.keys(noZip);
@@ -7611,7 +7617,7 @@ async function sboOrderXlsx(chId,rows,opt){
   Object.keys(ws).forEach(function(k){ if(k[0]!=='!'&&ws[k]) ws[k].t='s'; });
   ws['!cols']=SBO_ORDER_HEAD.map(function(h){ return {wch:/주소|상품명/.test(h)?36:/메모/.test(h)?12:14}; });
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'발주등록');
-  const tag=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId;
+  const tag=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId==='owm'?'옵티마':chId==='direct'?'직거래약국':chId;
   XLSX.writeFile(wb,'사방넷_발주등록_'+tag+'_'+ship.replace(/-/g,'')+'.xlsx');
   const warn=[];
   const nc=Object.keys(noCode), nz=Object.keys(noZip);
@@ -11837,12 +11843,156 @@ const CHANNELS=[
   {key:'ch_pharmmall',id:'pharmmall',name:'자사몰 약사 전용관',ic:'🏬',desc:'자사몰 내 약사 전용관 — 채널 판매가와 발주·거래 내역을 관리합니다.'},
   {key:'ch_aquamedi',id:'aquamedi',name:'아쿠아메디',ic:'💧',desc:'아쿠아메디 소속 약국 — 발주·거래 내역과 서류를 약국별로 관리합니다.'},
   {key:'ch_direct',id:'direct',name:'직거래 약국',ic:'🤝',desc:'아쿠아메디·플랫폼을 거치지 않고 우리와 직접 계약한 개인약국 — 약국별 계약 상태·입점 품목·단가와 발주·명세서·입금을 관리합니다.'},
+  {key:'ch_owm',id:'owm',name:'옵티마 (OWM)',ic:'🏛',desc:'옵티마웰니스뮤지엄 매장 — 지점·수량을 넣어 사방넷 발주 엑셀을 만들고, 보낸 기록과 서류를 모아 둡니다.'},
   {key:'ch_influencer',id:'influencer',name:'인플루언서',ic:'🎁',desc:'인플루언서 체험단 — 「매장 수령」 제품을 레디영 지점으로 보내고 출고일·송장을 체험단 시트에 남깁니다.'},
   {key:'ch_sample',id:'sample',name:'내부샘플',ic:'🧴',desc:'사무실 샘플 재고 — 출고·대여(촬영 등)·입고를 한곳에 적고, 기준 미만이면 주문 필요로 알려 줍니다.',eyebrow:'부가기능'}
 ];
 /* 직거래 약국 (2026-12-17) — 약국 · 계약 상태 · 입점 품목 · 단가 · 결제 조건은
    모두 공용 저장(lib.directPharms)에만 둡니다. 거래 조건을 공개 코드에 적지 않습니다. */
 const DIRECT_STATUS=['협의 중','계약 진행','거래 중','거래 종료'];
+/* ---------- 사방넷 발주 바로 만들기 (2026-12-18) ----------
+   내부샘플처럼 받는 곳·수량만 넣으면 사방넷 발주등록 엑셀이 나옵니다 — 옵티마(OWM) · 직거래 약국.
+   보낸 기록 = lib.quickShip[채널].log, 저장한 받는 곳 = .places (주소·연락처는 공개 코드에 넣지 않습니다).
+   발주 타입은 사방넷에 만든 이름 그대로 — 칸에 넣으면 lib.sboType 에 저장됩니다. */
+const QS_META={owm:{pre:'OWM',label:'옵티마',where:'지점'},direct:{pre:'DIR',label:'개인약국',where:'약국'}};
+/* 관리메모1 에 들어갈 「무슨 건」 — 골라도 되고 직접 써도 됩니다 */
+const QS_PURPOSE=['초도 발주','추가 발주','VMD · POP','샘플','교환 · 재발송'];
+function qsOf_(k){ lib.quickShip=lib.quickShip||{}; const q=lib.quickShip[k]=lib.quickShip[k]||{}; q.log=q.log||[]; q.places=q.places||[]; return q; }
+function qsTel_(s){ const m=/0\d{1,2}-?\d{3,4}-?\d{4}/.exec(String(s||'')); return m?m[0]:String(s||'').trim(); }
+function qsPlaces_(k){
+  const out=[];
+  if(k==='direct') directPharms_().forEach(function(ph){
+    if(ph.status==='거래 종료') return;
+    const inf=pharmInfoOf('dp_'+ph.id)||{};
+    out.push({name:inf.name||ph.name,tel:qsTel_(inf.tel),addr:inf.addr||'',from:'약국정보'});
+  });
+  qsOf_(k).places.forEach(function(p){ if(!out.some(function(o){ return o.name===p.name; })) out.push(p); });
+  return out;
+}
+function buildQuickShip_(k){
+  const M=QS_META[k], Q=qsOf_(k);
+  const wrap=document.createElement('div');
+  const fm=document.createElement('div');
+  fm.style.cssText='margin-bottom:16px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#FBFAF7;';
+  const t0=document.createElement('div');t0.style.cssText='display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:8px;';
+  t0.innerHTML='<b style="font-size:13px;">✍️ 사방넷 발주 만들기</b><span class="hint">받는 곳과 수량을 넣고 「📤 사방넷 발주 엑셀」 → 사방넷 발주등록 → 엑셀등록(기본서식)에 올리세요. 주문번호 '+M.pre+'날짜-n 으로 들어갑니다.</span>';
+  fm.appendChild(t0);
+  const inp=function(ph,v,w){ const i=document.createElement('input');i.className='cell-input';i.placeholder=ph;i.value=v||'';i.style.cssText='padding:6px 8px;width:'+w+'px;';return i; };
+  const lab=function(t){ const s=document.createElement('span');s.className='hint';s.textContent=t;return s; };
+  /* 받는 곳 */
+  const r1=document.createElement('div');r1.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;';
+  const pl=qsPlaces_(k);
+  const ps=document.createElement('select');ps.className='cell-input';ps.style.padding='6px 8px';
+  ps.innerHTML='<option value="">'+M.where+' 고르기'+(pl.length?' ('+pl.length+')':' — 저장된 곳 없음')+'</option>'+
+    pl.map(function(p,i){ return '<option value="'+i+'">'+settleEsc_(p.name)+'</option>'; }).join('');
+  const rI=inp('받는 분 ('+M.where+'명)','',170), tI=inp('연락처','',130), aI=inp('받는 주소','',360);
+  ps.addEventListener('change',function(){ const p=pl[+ps.value]; if(!p) return; rI.value=p.name||''; tI.value=p.tel||''; aI.value=p.addr||''; });
+  const sv=document.createElement('button');sv.className='icon-btn';sv.textContent='💾 받는 곳 저장';
+  sv.title='이 이름·연락처·주소를 「'+M.where+' 고르기」에 넣어 둡니다';
+  sv.addEventListener('click',async function(){
+    if(!canEdit()){ showToast('보기 전용입니다'); return; }
+    const nm=rI.value.trim(), ad=aI.value.trim();
+    if(!nm||!ad){ showToast('이름과 주소를 넣어 주세요'); return; }
+    await syncPull(true);
+    const q=qsOf_(k); q.places=q.places.filter(function(p){ return p.name!==nm; });
+    q.places.push({name:nm,tel:tI.value.trim(),addr:ad}); persistLib();
+    showToast('「'+nm+'」 을 저장했습니다'); refreshCurrentView();
+  });
+  r1.append(ps,rI,tI,aI,sv);
+  fm.appendChild(r1);
+  /* 품목 · 수량 */
+  const plan={};
+  const t=document.createElement('table');t.className='led-table';
+  t.innerHTML='<thead><tr><th>품목</th><th style="color:var(--ink-mute);">사방넷 코드</th><th style="text-align:right;">수량</th></tr></thead>';
+  const tb=document.createElement('tbody');
+  SBO_CODES.forEach(function(x){
+    const tr=document.createElement('tr');
+    const c0=document.createElement('td');c0.textContent=x[1];c0.style.fontSize='12.5px';
+    const c1=document.createElement('td');c1.textContent=x[0];c1.style.cssText='font-family:var(--mono);font-size:12px;color:var(--ink-mute);';
+    const c2=document.createElement('td');c2.style.textAlign='right';
+    const qi=document.createElement('input');qi.type='number';qi.min='0';qi.className='cell-input';qi.style.cssText='width:70px;padding:4px 6px;text-align:right;';
+    qi.addEventListener('input',function(){ plan[x[0]]=Math.max(0,parseInt(qi.value,10)||0); qi.style.fontWeight=plan[x[0]]?'800':''; sumEl.textContent=sumTxt(); });
+    c2.appendChild(qi);tr.append(c0,c1,c2);tb.appendChild(tr);
+  });
+  t.appendChild(tb);
+  const bx=document.createElement('div');bx.style.cssText='overflow-x:auto;max-height:340px;overflow-y:auto;';bx.appendChild(t);fm.appendChild(bx);
+  const sumTxt=function(){ const ks=Object.keys(plan).filter(function(c){ return plan[c]>0; });
+    return ks.length?ks.length+'품목 · '+ks.reduce(function(a,c){ return a+plan[c]; },0)+'개':''; };
+  /* 날짜 · 메모 · 발주 타입 */
+  const r2=document.createElement('div');r2.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;';
+  const dI=document.createElement('input');dI.type='date';dI.className='cell-input';dI.style.padding='5px 7px';dI.value=sboToday_();
+  const puI=inp('무슨 건 (관리메모1)','',170);
+  const dl=document.createElement('datalist');dl.id='qsPurpose_'+k;
+  dl.innerHTML=QS_PURPOSE.map(function(x){ return '<option value="'+x+'">'; }).join('');
+  puI.setAttribute('list',dl.id);
+  puI.title='관리메모1 = 「'+M.label+' · '+M.where+'명 · 이 칸」 으로 들어갑니다';
+  const mI=inp('메모 (관리메모2 · 예: SKU당 30개)','',220), msI=inp('배송메세지','',180);
+  const tyI=inp('사방넷 발주 타입',sboTypeOf_(k),210);
+  tyI.title='사방넷 발주등록의 발주 타입 — 사방넷에 만든 이름과 똑같이. 한 번 넣으면 저장됩니다';
+  const sumEl=document.createElement('b');sumEl.style.cssText='font-size:12.5px;color:var(--accent);';
+  r2.append(lab('출고희망일'),dI,puI,dl,mI,msI,lab('발주 타입'),tyI,sumEl);
+  fm.appendChild(r2);
+  const r3=document.createElement('div');r3.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;';
+  const go=document.createElement('button');go.className='icon-btn';go.style.cssText='font-weight:800;padding:7px 14px;';go.textContent='📤 사방넷 발주 엑셀';
+  const cp=document.createElement('button');cp.className='icon-btn';cp.textContent='📋 표 복사로 받기';
+  cp.title='엑셀 파일 대신 사방넷 발주등록 칸 순서대로 복사합니다';
+  const run=async function(copy){
+    if(!canEdit()){ showToast('보기 전용입니다 — 로그인 후 만들 수 있어요'); return; }
+    const items=SBO_CODES.filter(function(x){ return plan[x[0]]>0; }).map(function(x){ return {code:x[0],item:x[1],qty:plan[x[0]]}; });
+    if(!items.length){ showToast('수량을 넣어 주세요'); return; }
+    const recv=rI.value.trim(), tel=tI.value.trim(), addr=aI.value.trim();
+    if(!recv||!addr){ showToast('받는 분 이름과 주소를 넣어 주세요'); return; }
+    const ty=tyI.value.trim();
+    if(!ty&&!confirm('발주 타입이 비어 있습니다 — 사방넷에서 직접 고르셔야 합니다. 그래도 만들까요?')) return;
+    const day=dI.value||sboToday_(), ymd=day.replace(/-/g,'').slice(2);
+    let n=1; while(Q.log.some(function(o){ return o.ono===M.pre+ymd+'-'+n; })) n++;
+    const ono=M.pre+ymd+'-'+n, memo=mI.value.trim(), purpose=puI.value.trim();
+    if(!purpose&&!confirm('「무슨 건」 이 비어 있습니다 — 관리메모1 에 '+M.where+'명만 들어갑니다. 그래도 만들까요?')) return;
+    if(ty) lib.sboType=Object.assign({},lib.sboType||{},{[k]:ty});
+    const rows=items.map(function(x){ return {store:recv,addr:addr,tel:tel,item:x.item,code:[x.code,x.item],qty:x.qty,ono:ono,date:day,
+      memo1:[M.label,recv,purpose].filter(Boolean).join(' · '),memo2:memo,msg:msI.value.trim()}; });
+    const res=await sboOrderXlsx(k,rows,copy?{copy:true,ship:day}:{ship:day});
+    if(!res) return;
+    await syncPull(true);
+    if(ty) lib.sboType=Object.assign({},lib.sboType||{},{[k]:ty});
+    qsOf_(k).log.unshift({id:'q'+Date.now().toString(36),at:new Date().toISOString(),by:(session&&session.user&&session.user.email||'').split('@')[0],
+      ono:ono,date:day,recv:recv,purpose:purpose,items:items.map(function(x){ return {item:x.item,qty:x.qty}; }),memo:memo});
+    persistLib();
+    showToast(ono+' 기록했습니다 — '+items.length+'품목');
+    refreshCurrentView();
+  };
+  go.addEventListener('click',function(){ run(false); });
+  cp.addEventListener('click',function(){ run(true); });
+  r3.append(go,cp);
+  fm.appendChild(r3);
+  wrap.appendChild(fm);
+  /* 보낸 기록 */
+  if(Q.log.length){
+    const h=document.createElement('div');h.className='sec-h';h.innerHTML='<span>📋 보낸 기록 ('+Q.log.length+'건)</span>';wrap.appendChild(h);
+    const lt=document.createElement('table');lt.className='led-table';
+    lt.innerHTML='<thead><tr><th>출고희망일</th><th>주문번호</th><th>받는 곳</th><th>품목</th><th style="text-align:right;">수량</th><th>건 · 메모</th><th></th></tr></thead>';
+    const lb=document.createElement('tbody');
+    Q.log.slice(0,30).forEach(function(o){
+      const tr=document.createElement('tr');
+      const tq=(o.items||[]).reduce(function(a,x){ return a+(+x.qty||0); },0);
+      tr.innerHTML='<td style="white-space:nowrap;">'+settleEsc_(o.date||'')+'</td><td style="font-family:var(--mono);font-size:12px;">'+settleEsc_(o.ono||'')+'</td>'+
+        '<td><b>'+settleEsc_(o.recv||'')+'</b></td><td style="font-size:12px;">'+(o.items||[]).map(function(x){ return settleEsc_(x.item)+' ×'+x.qty; }).join('<br>')+'</td>'+
+        '<td style="text-align:right;font-weight:800;">'+fmt(tq)+'</td><td style="font-size:12px;color:var(--ink-soft);">'+(o.purpose?'<b style="color:var(--ink);">'+settleEsc_(o.purpose)+'</b> ':'')+settleEsc_(o.memo||'')+(o.by?' <span style="color:var(--ink-mute);">· '+settleEsc_(o.by)+'</span>':'')+'</td>';
+      const td=document.createElement('td');
+      const x=document.createElement('button');x.className='del-btn';x.textContent='✕';x.title='이 기록 지우기 (사방넷에 안 올렸을 때)';
+      x.addEventListener('click',async function(){
+        if(!canEdit()){ showToast('보기 전용입니다'); return; }
+        if(!confirm(o.ono+' 기록을 지울까요? (사방넷에 올린 발주는 사방넷에서 따로 취소해야 합니다)')) return;
+        await syncPull(true);
+        const q=qsOf_(k); q.log=q.log.filter(function(z){ return z.id!==o.id; }); persistLib(); refreshCurrentView();
+      });
+      td.appendChild(x);tr.appendChild(td);lb.appendChild(tr);
+    });
+    lt.appendChild(lb);
+    const lbx=document.createElement('div');lbx.style.cssText='overflow-x:auto;';lbx.appendChild(lt);wrap.appendChild(lbx);
+  }
+  return wrap;
+}
 function directPharms_(){ lib.directPharms=lib.directPharms||[]; return lib.directPharms; }
 function buildDirectPharms_(){
   const wrap=document.createElement('div');
@@ -13174,6 +13324,15 @@ function renderChannel(view){
     box.appendChild(buildChDocs_('pharmmall',5));
     return;
   }
+  if(meta.id==='owm'){
+    /* ① 사방넷 출고 → ② 서류 (2026-12-18 신설 — 옵티마 입점, 지점별 SKU 30개 진열) */
+    const qn=qsOf_('owm').log.length;
+    const g1=groupBox(1,'📤 사방넷 발주 만들기 · 보낸 기록',qn?('보낸 기록 '+qn+'건'):'<span style="color:var(--ink-mute);">아직 없음</span>','setPriceCalc:grpOw1',true);
+    g1.body.appendChild(buildQuickShip_('owm'));
+    box.appendChild(g1.group);
+    box.appendChild(buildChDocs_('owm',2));
+    return;
+  }
   if(meta.id==='direct'){
     /* ① 약국(계약·단가) → ② 발주 → ③ 돈 → ④ 서류 (2026-12-17 신설, 첫 약국 미모미) */
     const dp=directPharms_();
@@ -13184,7 +13343,8 @@ function renderChannel(view){
     g1.body.appendChild(buildDirectPharms_());
     box.appendChild(g1.group);
     const oN=(ordersOf('direct')||[]).length;
-    const g2=groupBox(2,'📦 발주',oN?('발주 '+oN+'건'):'<span style="color:var(--ink-mute);">없음</span>','setPriceCalc:grpDr2',false);
+    const g2=groupBox(2,'📦 발주 · 사방넷 출고',oN?('발주 '+oN+'건'):'<span style="color:var(--ink-mute);">없음</span>','setPriceCalc:grpDr2',false);
+    g2.body.appendChild(buildQuickShip_('direct'));
     g2.body.appendChild(buildOrders(meta.id,view));
     box.appendChild(g2.group);
     box.appendChild(moneyGroup(3,meta.id,{},'거래명세서 (월별 집계)','setPriceCalc:grpDr3'));
