@@ -5677,7 +5677,7 @@ async function stmtDownload(chId,mk,lines,btn){
   const vs=stmtVouchers_(lines||[]);
   if(!vs.length){ showToast('거래명세서를 만들 전표가 없습니다'); return; }
   const label=btn?btn.textContent:'';
-  const chName=(EC_CH.filter(function(c){ return c.id===chId; })[0]||{label:chId}).label;
+  const chName=(EC_CH.filter(function(c){ return c.id===chId; })[0]||{label:chId==='direct'?'직거래 약국':chId}).label;
   const folder=parseInt(mk.slice(5,7),10)+'월 '+chName+' 거래명세서';
   try{
     if(btn){ btn.disabled=true; btn.textContent='PDF 만드는 중…'; }
@@ -11869,6 +11869,38 @@ function qsPlaces_(k){
   qsOf_(k).places.forEach(function(p){ if(!out.some(function(o){ return o.name===p.name; })) out.push(p); });
   return out;
 }
+/* 직거래 약국 거래명세서 (2026-12-21) — 보낸 기록 한 건 = 명세서 한 장.
+   단가 = 약국 카드의 계약 단가(VAT 포함) · 공급가액 = 합계 ÷ 1.1 · 받는 자 = 약국정보 사업자번호·상호 */
+function dpOfRecv_(recv){
+  const nk=infNorm_(recv);
+  return directPharms_().filter(function(ph){ const inf=pharmInfoOf('dp_'+ph.id)||{};
+    return infNorm_(inf.name||ph.name)===nk||infNorm_(ph.name)===nk; })[0]||null;
+}
+function dpStmtLines_(o){
+  const ph=dpOfRecv_(o.recv), inf=ph?(pharmInfoOf('dp_'+ph.id)||{}):{};
+  const nm=function(x){ let m=null; try{ m=matchItem(x); }catch(e){} return itemKey(m&&m.name?m.name:x); };
+  const miss=[];
+  const lines=(o.items||[]).map(function(x,i){
+    const it=ph?(ph.items||[]).filter(function(y){ return nm(y.name)===nm(x.item); })[0]:null;
+    const price=it?(+it.price||0):0; if(!price) miss.push(x.item);
+    const q=+x.qty||0, total=price*q, supply=Math.round(total/1.1);
+    return {key:'dr|'+o.ono+'|'+i,date:o.date,vcode:inf.biz?ecBiz_(inf.biz):'',vname:inf.name||(ph&&ph.name)||o.recv,
+      item:it?it.name:x.item,qty:q,unit:q?Math.round(supply/q):0,supply:supply,vat:total-supply,memo:'주문 '+o.date,seq:1};
+  });
+  return {lines:lines,miss:miss,ph:ph};
+}
+async function dpStmtDownload_(list,mk,btn){
+  const L=[], miss={};
+  list.forEach(function(o){ const r=dpStmtLines_(o); r.miss.forEach(function(m){ miss[o.recv+' · '+m]=1; }); L.push.apply(L,r.lines); });
+  if(!L.length){ showToast('명세서를 만들 기록이 없습니다'); return; }
+  const ms=Object.keys(miss);
+  if(ms.length&&!confirm('약국 카드에 계약 단가가 없는 품목이 있습니다 (0원으로 찍힙니다)\n'+ms.join('\n')+'\n\n그래도 받을까요?')) return;
+  /* 같은 날 여러 약국 — 일련번호를 날짜마다 1부터 */
+  const seqD={}, slot={};
+  L.sort(function(a,b){ return a.date.localeCompare(b.date)||String(a.vname).localeCompare(String(b.vname)); });
+  L.forEach(function(o){ const g=o.date+'|'+(o.vcode||o.vname); if(!slot[g]){ seqD[o.date]=(seqD[o.date]||0)+1; slot[g]=seqD[o.date]; } o.seq=slot[g]; });
+  await stmtDownload('direct',mk,L,btn);
+}
 function buildQuickShip_(k){
   const M=QS_META[k], Q=qsOf_(k);
   const wrap=document.createElement('div');
@@ -11969,6 +12001,18 @@ function buildQuickShip_(k){
   /* 보낸 기록 */
   if(Q.log.length){
     const h=document.createElement('div');h.className='sec-h';h.innerHTML='<span>📋 보낸 기록 ('+Q.log.length+'건)</span>';wrap.appendChild(h);
+    if(k==='direct'){
+      /* 달마다 모아 받기 — 월말 마감 때 약국별 명세서 */
+      const tools=document.createElement('div');tools.className='sh-tools';
+      const mks=[...new Set(Q.log.map(function(o){ return String(o.date||'').slice(0,7); }).filter(Boolean))].sort().reverse();
+      const msel=document.createElement('select');msel.className='cell-input';msel.style.padding='5px 7px';
+      msel.innerHTML=mks.map(function(m){ return '<option value="'+m+'">'+mkLabel(m)+'</option>'; }).join('');
+      const zb=document.createElement('button');zb.className='icon-btn';zb.textContent='📄 이 달 거래명세서';
+      zb.title='고른 달의 보낸 기록을 약국 · 날짜마다 한 장씩 (이카운트 양식) — 여러 장이면 ZIP';
+      zb.addEventListener('click',function(){ const m=msel.value;
+        dpStmtDownload_(Q.log.filter(function(o){ return String(o.date||'').slice(0,7)===m&&!/샘플|VMD|POP/i.test(o.purpose||''); }),m,zb); });
+      tools.append(msel,zb);h.appendChild(tools);
+    }
     const lt=document.createElement('table');lt.className='led-table';
     lt.innerHTML='<thead><tr><th>출고희망일</th><th>주문번호</th><th>받는 곳</th><th>품목</th><th style="text-align:right;">수량</th><th>건 · 메모</th><th></th></tr></thead>';
     const lb=document.createElement('tbody');
@@ -11978,7 +12022,8 @@ function buildQuickShip_(k){
       tr.innerHTML='<td style="white-space:nowrap;">'+settleEsc_(o.date||'')+'</td><td style="font-family:var(--mono);font-size:12px;">'+settleEsc_(o.ono||'')+'</td>'+
         '<td><b>'+settleEsc_(o.recv||'')+'</b></td><td style="font-size:12px;">'+(o.items||[]).map(function(x){ return settleEsc_(x.item)+' ×'+x.qty; }).join('<br>')+'</td>'+
         '<td style="text-align:right;font-weight:800;">'+fmt(tq)+'</td><td style="font-size:12px;color:var(--ink-soft);">'+(o.purpose?'<b style="color:var(--ink);">'+settleEsc_(o.purpose)+'</b> ':'')+settleEsc_(o.memo||'')+(o.by?' <span style="color:var(--ink-mute);">· '+settleEsc_(o.by)+'</span>':'')+'</td>';
-      const td=document.createElement('td');
+      const td=document.createElement('td');td.style.whiteSpace='nowrap';
+      if(k==='direct') td.appendChild(stmtOrderBtn_(function(b){ dpStmtDownload_([o],String(o.date||'').slice(0,7),b); }));
       const x=document.createElement('button');x.className='del-btn';x.textContent='✕';x.title='이 기록 지우기 (사방넷에 안 올렸을 때)';
       x.addEventListener('click',async function(){
         if(!canEdit()){ showToast('보기 전용입니다'); return; }
