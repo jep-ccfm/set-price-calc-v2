@@ -2036,7 +2036,7 @@ function renderCompany(k){
   /* 해외 채널은 묶음 번호가 없어 보관함을 맨 위에 둡니다 */
   if(k==='jp'||k==='hk')box.appendChild(buildChDocs_(k,''));
   /* 공구 채널: 75% 마진 공급가표가 맨 위 — 제안 전에 가장 먼저 보는 표입니다 */
-  if(GB_KEYS.indexOf(k)>=0){ box.appendChild(buildGbPrice_(k)); box.appendChild(buildChDocs_(k,'')); }
+  if(GB_KEYS.indexOf(k)>=0){ if(k==='goodtree') renderDrdeep_(box,'gtsample'); box.appendChild(buildGbPrice_(k)); box.appendChild(buildChDocs_(k,'')); }
   /* 일본라방 세금계산서 (2026-11-10 — 씨앤더블유 10월분부터) */
   if(k==='jp')box.appendChild(buildTaxDocs('jp'));
 
@@ -7051,6 +7051,7 @@ const SBO_CODES=[
 ];
 /* 아쿠아메디 = 사방넷 출고 엑셀에 찍힌 발주 타입 그대로 (2026-10-28 확인 — 19줄 전부 「온라인B2B_아쿠아메디」) */
 const SBO_TYPE={ready:'오프라인B2B_레디영', pharmmall:'온라인B2B_자사몰 약사전용관', barofarm:'온라인B2B_바로팜', aquamedi:'온라인B2B_아쿠아메디',
+  gtsample:'무상출고',   /* 굿트리 공구 셀러 샘플 — 관리메모1 「굿트리 공구 셀러 샘플」 · 주문번호 GTS… (2026-12-23) */
   drdeep:'무상출고',   /* 닥터딥 체험단 시딩 — 관리메모1 「닥터딥 체험단 시딩」 · 주문번호 DRD… (2026-12-23) */
   sample:'무상출고',   /* 내부샘플 — 발주 타입은 무상출고, 관리메모1 에 「내부샘플」 (2026-11-09 사용자 확인) */
   rysample:'오프라인B2B_레디영',
@@ -7621,7 +7622,7 @@ async function sboOrderXlsx(chId,rows,opt){
   });
   /* opt.dry — 파일·복사 없이 줄만 돌려줍니다 (검증용) */
   if(opt.dry) return {n:aoa.length-1, noCode:Object.keys(noCode), noZip:Object.keys(noZip), aoa:aoa};
-  const tag0=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId==='owm'?'옵티마':chId==='direct'?'직거래약국':chId==='drdeep'?'닥터딥':chId;
+  const tag0=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId==='owm'?'옵티마':chId==='direct'?'직거래약국':chId==='drdeep'?'닥터딥':chId==='gtsample'?'굿트리샘플':chId;
   /* 표 복사 — 제목줄 없이 사방넷 발주등록 칸 순서 그대로 */
   if(opt.copy){
     const nc0=Object.keys(noCode), nz0=Object.keys(noZip);
@@ -7634,7 +7635,7 @@ async function sboOrderXlsx(chId,rows,opt){
   Object.keys(ws).forEach(function(k){ if(k[0]!=='!'&&ws[k]) ws[k].t='s'; });
   ws['!cols']=SBO_ORDER_HEAD.map(function(h){ return {wch:/주소|상품명/.test(h)?36:/메모/.test(h)?12:14}; });
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'발주등록');
-  const tag=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId==='owm'?'옵티마':chId==='direct'?'직거래약국':chId==='drdeep'?'닥터딥':chId;
+  const tag=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId==='owm'?'옵티마':chId==='direct'?'직거래약국':chId==='drdeep'?'닥터딥':chId==='gtsample'?'굿트리샘플':chId;
   XLSX.writeFile(wb,'사방넷_발주등록_'+tag+'_'+ship.replace(/-/g,'')+'.xlsx');
   const warn=[];
   const nc=Object.keys(noCode), nz=Object.keys(noZip);
@@ -7846,7 +7847,7 @@ async function sboUpload(files,logEl){
       (s.split?' · 송장 나뉜 품목 '+s.split+'건(합쳐 셈)':''),
     '   9월 배송요청시트와 겹침 '+s.dup+' · 출고취소 '+s.cancel+
       (s.same?' · 이미 담김 '+s.same:'')+(s.notB2B?' · B2B 아님 '+s.notB2B:'')];
-  if(s.drd) out.push('   닥터딥 시딩 '+s.drd+'줄 · 송장 새로 채움 '+drdN+'명');
+  if(s.drd) out.push('   닥터딥 시딩·굿트리 샘플 '+s.drd+'줄 · 송장 새로 채움 '+drdN+'명');
   if(res.warn.length){ out.push('','⚠ 확인 필요'); res.warn.slice(0,12).forEach(function(x){ out.push('   · '+x); }); }
   logEl.textContent=out.join('\n');
   showToast('사방넷 출고 — 새로 '+s.add+' · 송장 '+s.upd);
@@ -13270,9 +13271,14 @@ function renderSample_(box){
      lib.drdeep.batches = [{id,label,title,path,at,by,outAt,list:[{no,nick,items,ono,inv,cr}]}]
    ★ 사방넷 출고 엑셀을 올리면 주문번호 DRD… 로 송장만 채웁니다 (주소가 든 줄은 sbOut 에 담지 않음).
    ============================================================ */
-function drdOf_(){ lib.drdeep=lib.drdeep||{}; lib.drdeep.batches=lib.drdeep.batches||[]; return lib.drdeep; }
+/* 굿트리 공구 셀러 샘플 (2026-12-23) — 같은 틀을 씁니다. lib.gtSample 에 따로 담고 주문번호는 GTS… */
+const SEED_CH={
+  drdeep:{key:'drdeep',pre:'DRD',who:'닥터딥',memo1:'닥터딥 체험단 시딩',dir:'drdeep'},
+  gtsample:{key:'gtSample',pre:'GTS',who:'굿트리',memo1:'굿트리 공구 셀러 샘플',dir:'gtsample'}
+};
+function drdOf_(ch){ const k=SEED_CH[ch||'drdeep'].key; lib[k]=lib[k]||{}; lib[k].batches=lib[k].batches||[]; return lib[k]; }
 const drdCache_={};   /* path → 사람별 상세 (이 화면에서만) */
-function drdIsRow_(ono,memo){ return /^DRD\d/.test(String(ono||''))||/닥터딥/.test(String(memo||'')); }
+function drdIsRow_(ono,memo){ return /^(?:DRD|GTS)\d/.test(String(ono||''))||/닥터딥|굿트리 공구 셀러 샘플/.test(String(memo||'')); }
 function drdPlain_(s){ return String(s||'').replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F\u200D]/gu,'').replace(/\s+/g,' ').trim(); }
 /* 「Melable 유쎄라블 리프팅샷 900 아이크림 1」 → {item, qty}. 한 칸에 여러 줄이면 줄마다 하나 */
 function drdItems_(cell){
@@ -13330,9 +13336,9 @@ async function drdZip_(a1){
   }
   return '';
 }
-async function drdSaveRows_(rows){
+async function drdSaveRows_(rows,ch){
   const f=new File([JSON.stringify({v:1,rows:rows})],'drdeep.json',{type:'application/json'});
-  const path=await chDocUpload_('drdeep',f); drdCache_[path]=rows; return path;
+  const path=await chDocUpload_(SEED_CH[ch||'drdeep'].dir,f); drdCache_[path]=rows; return path;
 }
 async function drdLoadRows_(b){
   if(drdCache_[b.path]) return drdCache_[b.path];
@@ -13341,7 +13347,7 @@ async function drdLoadRows_(b){
 }
 /* 사방넷 출고 엑셀 줄 → 송장 채우기. 바뀐 사람 수를 돌려줍니다 */
 function drdFillInv_(lines){
-  const by={}; drdOf_().batches.forEach(function(b){ (b.list||[]).forEach(function(p){ by[p.ono]=p; }); });
+  const by={}; Object.keys(SEED_CH).forEach(function(ch){ drdOf_(ch).batches.forEach(function(b){ (b.list||[]).forEach(function(p){ by[p.ono]=p; }); }); });
   let n=0;
   lines.forEach(function(L){
     const p=by[String(L['주문번호']||L['쇼핑몰주문번호']||'').trim()]; if(!p||/취소/.test(L['진행상태']||'')) return;
@@ -13350,16 +13356,16 @@ function drdFillInv_(lines){
   });
   return n;
 }
-function renderDrdeep_(box){
-  const D=drdOf_(), ed=canEdit();
+function renderDrdeep_(box,ch){
+  ch=ch||'drdeep'; const C=SEED_CH[ch], D=drdOf_(ch), ed=canEdit();
   const btn=function(t,fn,title){ const b=document.createElement('button');b.className='icon-btn';b.textContent=t;if(title)b.title=title;b.addEventListener('click',function(){ fn(b); });return b; };
-  const g=groupBox(1,'📤 발송 리스트 등록 · 사방넷 발주',D.batches.length?D.batches.length+'차수':'<span style="color:var(--ink-mute);">아직 없음</span>','setPriceCalc:grpDd1',true);
+  const g=groupBox(1,ch==='drdeep'?'📤 발송 리스트 등록 · 사방넷 발주':'🎁 셀러 샘플 발송 · 사방넷 발주',D.batches.length?D.batches.length+'차수':'<span style="color:var(--ink-mute);">아직 없음</span>',ch==='drdeep'?'setPriceCalc:grpDd1':'setPriceCalc:grp_'+ch,true);
   const nt=document.createElement('div');nt.className='hint';nt.style.margin='0 0 10px';
-  nt.innerHTML='닥터딥이 보낸 <b>제품 발송 리스트 엑셀</b>을 올리면 한 사람에 한 건씩 등록돼요. 우편번호를 확인하고 「📤 사방넷 발주 엑셀」 → 사방넷 발주등록 → 엑셀등록(기본서식)에 올리세요. '+
+  nt.innerHTML=C.who+(ch==='drdeep'?'이':'가')+' 보낸 <b>제품 발송 리스트 엑셀</b>을 올리면 한 사람에 한 건씩 등록돼요. 우편번호를 확인하고 「📤 사방넷 발주 엑셀」 → 사방넷 발주등록 → 엑셀등록(기본서식)에 올리세요. '+
     '홈에서 사방넷 출고 엑셀을 올리면 송장이 채워져요.<br>🔒 성함·연락처·주소는 비공개로 보관돼 <b>회사 계정으로 로그인</b>해야 보여요.';
   g.body.appendChild(nt);
   if(ed){
-    const fi=document.createElement('input');fi.type='file';fi.accept='.xlsx,.xls';fi.id='drdFile';fi.style.display='none';
+    const fi=document.createElement('input');fi.type='file';fi.accept='.xlsx,.xls';fi.id=ch==='drdeep'?'drdFile':'seedFile_'+ch;fi.style.display='none';
     const up=btn('＋ 발송 리스트 엑셀 올리기',function(){ fi.click(); });up.style.cssText='font-weight:800;padding:7px 14px;margin-bottom:12px;';
     fi.addEventListener('change',async function(){
       const f=fi.files[0]; fi.value=''; if(!f) return;
@@ -13368,16 +13374,16 @@ function renderDrdeep_(box){
       try{
         const P=await drdParse_(f);
         const nk=P.rows.map(function(r){ return r.nick; }).join('|');
-        if(drdOf_().batches.some(function(b){ return b.label===P.label&&b.list.map(function(p){ return p.nick; }).join('|')===nk; })&&
+        if(drdOf_(ch).batches.some(function(b){ return b.label===P.label&&b.list.map(function(p){ return p.nick; }).join('|')===nk; })&&
           !confirm('「'+P.label+'」 같은 명단이 이미 등록돼 있습니다. 한 번 더 등록할까요?')) return;
         for(let i=0;i<P.rows.length;i++){ up.textContent='우편번호 찾는 중 '+(i+1)+'/'+P.rows.length; P.rows[i].z=await drdZip_(P.rows[i].a1); }
         up.textContent='저장 중…';
-        const path=await drdSaveRows_(P.rows);
+        const path=await drdSaveRows_(P.rows,ch);
         await syncPull(true);
-        const ymd=sboToday_().replace(/-/g,'').slice(2), B=drdOf_().batches, used={};
+        const ymd=sboToday_().replace(/-/g,'').slice(2), B=drdOf_(ch).batches, used={};
         B.forEach(function(b){ b.list.forEach(function(p){ used[p.ono]=1; }); });
         let n=0;
-        const list=P.rows.map(function(r){ let ono; do{ n++; ono='DRD'+ymd+'-'+String(n).padStart(2,'0'); }while(used[ono]);
+        const list=P.rows.map(function(r){ let ono; do{ n++; ono=C.pre+ymd+'-'+String(n).padStart(2,'0'); }while(used[ono]);
           return {no:r.no,nick:r.nick,items:r.items,ono:ono}; });
         B.unshift({id:uid('dd'),label:P.label,title:P.title,path:path,at:new Date().toISOString(),by:authEmail().split('@')[0],list:list});
         persistLib(); refreshCurrentView();
@@ -13389,11 +13395,11 @@ function renderDrdeep_(box){
     g.body.append(up,fi);
   }
   if(!D.batches.length){ const e=document.createElement('div');e.className='empty-box';e.textContent='아직 등록한 발송 리스트가 없습니다.';g.body.appendChild(e); }
-  D.batches.forEach(function(b,i){ g.body.appendChild(drdCard_(b,i===0,btn)); });
+  D.batches.forEach(function(b,i){ g.body.appendChild(drdCard_(b,i===0,btn,ch)); });
   box.appendChild(g.group);
-  box.appendChild(buildChDocs_('drdeep',2));
+  if(ch==='drdeep') box.appendChild(buildChDocs_('drdeep',2));
 }
-function drdCard_(b,open,btn){
+function drdCard_(b,open,btn,ch){
   const ed=canEdit(), sum={}; let tot=0;
   b.list.forEach(function(p){ p.items.forEach(function(x){ sum[x.item]=(sum[x.item]||0)+x.qty; tot+=x.qty; }); });
   const invN=b.list.filter(function(p){ return p.inv; }).length;
@@ -13414,9 +13420,9 @@ function drdCard_(b,open,btn){
     /* 고친 칸은 「저장」 을 눌러야 남습니다 */
     let dirty=false; const W=rows?rows.map(function(r){ return Object.assign({},r); }):null;
     const save=async function(){
-      const old=b.path, path=await drdSaveRows_(W);
+      const old=b.path, path=await drdSaveRows_(W,ch);
       await syncPull(true);
-      const nb=drdOf_().batches.filter(function(x){ return x.id===b.id; })[0]; if(!nb) throw new Error('다른 사람이 지운 명단입니다');
+      const nb=drdOf_(ch).batches.filter(function(x){ return x.id===b.id; })[0]; if(!nb) throw new Error('다른 사람이 지운 명단입니다');
       nb.path=path; b=nb; dirty=false; persistLib(); chDocDelete_({path:old});
     };
     const bar=document.createElement('div');bar.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;';
@@ -13425,10 +13431,10 @@ function drdCard_(b,open,btn){
       const run=async function(copy){
         const nz=W.filter(function(r){ return !/^\d{5}$/.test(r.z||''); }).map(function(r){ return r.no+' '+r.name; });
         if(nz.length&&!confirm('우편번호가 없는 사람이 있습니다\n'+nz.join('\n')+'\n\n그래도 받을까요?')) return;
-        const day=dI.value||sboToday_(), out=drdOrderRows_(b,W,day);
-        const res=await sboOrderXlsx('drdeep',out,copy?{copy:true,ship:day}:{ship:day}); if(!res) return;
+        const day=dI.value||sboToday_(), out=drdOrderRows_(b,W,day,ch);
+        const res=await sboOrderXlsx(ch,out,copy?{copy:true,ship:day}:{ship:day}); if(!res) return;
         try{ if(dirty) await save(); else await syncPull(true); }catch(e){ showToast(e.message||String(e)); return; }
-        const nb=drdOf_().batches.filter(function(x){ return x.id===b.id; })[0]; if(!nb) return;
+        const nb=drdOf_(ch).batches.filter(function(x){ return x.id===b.id; })[0]; if(!nb) return;
         nb.outAt=new Date().toISOString(); nb.ship=day; persistLib(); refreshCurrentView();
       };
       const go=btn('📤 사방넷 발주 엑셀',function(){ run(false); });go.style.fontWeight='800';
@@ -13436,14 +13442,14 @@ function drdCard_(b,open,btn){
       const lab=document.createElement('span');lab.className='hint';lab.textContent='출고희망일';
       bar.append(lab,dI,go,btn('📋 표 복사로 받기',function(){ run(true); }),sv);
     }
-    if(W) bar.appendChild(btn('📋 송장 복사 (닥터딥 전달용)',function(){
+    if(W) bar.appendChild(btn('📋 송장 복사 ('+SEED_CH[ch].who+' 전달용)',function(){
       const T=String.fromCharCode(9), miss=b.list.filter(function(p){ return !p.inv; }).length;
       settleCopy_([['NO.','계정 닉네임','성함','택배사','송장번호'].join(T)].concat(b.list.map(function(p,i){ return [p.no,p.nick,W[i]?W[i].name:'',p.cr||'',p.inv||''].join(T); })).join('\n'),
         '송장 '+(b.list.length-miss)+'건을 복사했습니다'+(miss?' — ⚠ 아직 없는 사람 '+miss+'명':''));
     },'엑셀·시트에 그대로 붙여넣을 수 있는 표'));
     if(ed) bar.appendChild(btn('✕ 명단 지우기',async function(){
       if(!confirm('「'+b.label+'」 '+b.list.length+'명 명단을 지울까요? 되돌릴 수 없습니다. (사방넷에 올린 발주는 사방넷에서 따로 취소)')) return;
-      await syncPull(true); const q=drdOf_(); q.batches=q.batches.filter(function(x){ return x.id!==b.id; }); persistLib(); chDocDelete_({path:b.path}); refreshCurrentView();
+      await syncPull(true); const q=drdOf_(ch); q.batches=q.batches.filter(function(x){ return x.id!==b.id; }); persistLib(); chDocDelete_({path:b.path}); refreshCurrentView();
     }));
     body.appendChild(bar);
     const t=document.createElement('table');t.className='led-table';
@@ -13475,12 +13481,12 @@ function drdCard_(b,open,btn){
   return card;
 }
 /* 등록한 명단 → sboOrderXlsx 줄. 이름이 같은 다른 약국·사람의 옛 주소가 끼어들지 않게 place 를 직접 줍니다 */
-function drdOrderRows_(b,W,day){
+function drdOrderRows_(b,W,day,ch){
   const out=[];
   b.list.forEach(function(p,i){
     const r=W[i]; if(!r) return;
     p.items.forEach(function(x){ out.push({store:r.name,tel:r.tel,addr:r.a1+' '+r.a2,place:{z:r.z||'',a1:r.a1,a2:r.a2},item:x.item,qty:x.qty,ono:p.ono,date:day,
-      memo1:'닥터딥 체험단 시딩',memo2:b.label+' · No.'+p.no+' '+drdPlain_(p.nick),msg:r.msg||''}); });
+      memo1:SEED_CH[ch||'drdeep'].memo1,memo2:b.label+' · No.'+p.no+' '+drdPlain_(p.nick),msg:r.msg||''}); });
   });
   return out;
 }
@@ -17855,7 +17861,7 @@ const EDIT_LOG_AUTO={rySheet:1,aqSheet:1,exSheet:1,sheetRef:1,bfFree:1,mallTrack
 const EDIT_LOG_KEY={orders:'주문',ledger:'거래명세서',taxDocs:'세금계산서',deposits:'입금',pharmInfo:'약국 정보',
   applicants:'자사몰 가입 신청',geo:'2km 지점',companies:'세트 저장소',trash:'휴지통',ecountDone:'이카운트 반영 표시',
   ecVendorReg:'이카운트 거래처 등록',payDueAdj:'입금 기한 조정',partners:'거래처',storeInfo:'사방넷 약국 정보',
-  orderDrop:'주문 제외',aquaPharms:'아쿠아메디 소속 약국',bfSettle:'바로팜 정산서',infShip:'체험단 발송',infOut:'체험단 출고',infSafe:'인플루언서 안전재고',sample:'내부샘플',drdeep:'닥터딥 시딩',rySample:'레디영 샘플',rySetCfg:'레디영 기획세트 설정',storeHold:'받을지 확인할 약국',holdOk:'받기로 한 주문',mallCancel:'자사몰 받지 않은 주문',
+  orderDrop:'주문 제외',aquaPharms:'아쿠아메디 소속 약국',bfSettle:'바로팜 정산서',infShip:'체험단 발송',infOut:'체험단 출고',infSafe:'인플루언서 안전재고',sample:'내부샘플',drdeep:'닥터딥 시딩',gtSample:'굿트리 셀러 샘플',rySample:'레디영 샘플',rySetCfg:'레디영 기획세트 설정',storeHold:'받을지 확인할 약국',holdOk:'받기로 한 주문',mallCancel:'자사몰 받지 않은 주문',
   bfInvDone:'바로팜 송장',itemAlias:'품목 별칭',storeAlias:'약국 별칭',storeMerged:'약국 합치기',rdAlias:'수취인 이어두기',
   purchaseDocs:'발주서',chDocs:'서류 보관함',annualDone:'연간 입점비',aqFree:'테스터 수량',mallContract:'자사몰 계약',ecCfg:'이카운트 설정',ryVerifyOk:'대조 확인',
   rySheet:'레디영 시트',aqSheet:'아쿠아메디 시트',sheetRef:'통합시트 참고값',bfFree:'바로팜 5+1 증정',exSheet:'영세 거래처 시트',mallTrack:'자사몰 송장',entryShipped:'출고 대조',ryVerify:'발주 대조',
