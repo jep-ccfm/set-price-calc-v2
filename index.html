@@ -11881,7 +11881,9 @@ const DIRECT_STATUS=['협의 중','계약 진행','거래 중','거래 종료'];
    발주 타입은 사방넷에 만든 이름 그대로 — 칸에 넣으면 lib.sboType 에 저장됩니다. */
 const QS_META={owm:{pre:'OWM',label:'옵티마',where:'지점'},direct:{pre:'DIR',label:'개인약국',where:'약국'}};
 /* 관리메모1 에 들어갈 「무슨 건」 — 골라도 되고 직접 써도 됩니다 */
-const QS_PURPOSE=['초도 발주','추가 발주','VMD · POP','샘플','교환 · 재발송'];
+const QS_PURPOSE=['초도 발주','추가 발주','테스터','VMD · POP','샘플','교환 · 재발송'];
+/* 무상 건 — 거래명세서(매출)에서 뺍니다. 테스터는 2026-12-23 미모미 포어시그널 3종 테스터 요청으로 추가 */
+const QS_FREE=/샘플|테스터|VMD|POP/i;
 function qsOf_(k){ lib.quickShip=lib.quickShip||{}; const q=lib.quickShip[k]=lib.quickShip[k]||{}; q.log=q.log||[]; q.places=q.places||[]; return q; }
 function qsTel_(s){ const m=/0\d{1,2}-?\d{3,4}-?\d{4}/.exec(String(s||'')); return m?m[0]:String(s||'').trim(); }
 function qsPlaces_(k){
@@ -12035,7 +12037,7 @@ function buildQuickShip_(k){
       const zb=document.createElement('button');zb.className='icon-btn';zb.textContent='📄 이 달 거래명세서';
       zb.title='고른 달의 보낸 기록을 약국 · 날짜마다 한 장씩 (이카운트 양식) — 여러 장이면 ZIP';
       zb.addEventListener('click',function(){ const m=msel.value;
-        dpStmtDownload_(Q.log.filter(function(o){ return String(o.date||'').slice(0,7)===m&&!/샘플|VMD|POP/i.test(o.purpose||''); }),m,zb); });
+        dpStmtDownload_(Q.log.filter(function(o){ return String(o.date||'').slice(0,7)===m&&!QS_FREE.test(o.purpose||''); }),m,zb); });
       tools.append(msel,zb);h.appendChild(tools);
     }
     const lt=document.createElement('table');lt.className='led-table';
@@ -12048,7 +12050,7 @@ function buildQuickShip_(k){
         '<td><b>'+settleEsc_(o.recv||'')+'</b></td><td style="font-size:12px;">'+(o.items||[]).map(function(x){ return settleEsc_(x.item)+' ×'+x.qty; }).join('<br>')+'</td>'+
         '<td style="text-align:right;font-weight:800;">'+fmt(tq)+'</td><td style="font-size:12px;color:var(--ink-soft);">'+(o.purpose?'<b style="color:var(--ink);">'+settleEsc_(o.purpose)+'</b> ':'')+settleEsc_(o.memo||'')+(o.by?' <span style="color:var(--ink-mute);">· '+settleEsc_(o.by)+'</span>':'')+'</td>';
       const td=document.createElement('td');td.style.whiteSpace='nowrap';
-      if(k==='direct') td.appendChild(stmtOrderBtn_(function(b){ dpStmtDownload_([o],String(o.date||'').slice(0,7),b); }));
+      if(k==='direct'&&!QS_FREE.test(o.purpose||'')) td.appendChild(stmtOrderBtn_(function(b){ dpStmtDownload_([o],String(o.date||'').slice(0,7),b); }));
       const x=document.createElement('button');x.className='del-btn';x.textContent='✕';x.title='이 기록 지우기 (사방넷에 안 올렸을 때)';
       x.addEventListener('click',async function(){
         if(!canEdit()){ showToast('보기 전용입니다'); return; }
