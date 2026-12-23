@@ -7561,10 +7561,24 @@ function buildAqShipList_(){
       /* 거래명세서 — 발주 한 건에 하나 (그 발주 첫 줄에만) */
       if(x.oid&&!seenO[x.oid]){
         seenO[x.oid]=1;
-        tr.querySelector('.aq-stmt').appendChild(stmtOrderBtn_(function(b){
+        const cell=tr.querySelector('.aq-stmt'); cell.style.whiteSpace='nowrap';
+        cell.appendChild(stmtOrderBtn_(function(b){
           stmtForOrder_('aquamedi',String(x.date||'').slice(0,7),function(o){
             return String(o.key||'').indexOf('kk|'+x.oid+'|')===0; },b);
         }));
+        /* 두 번 등록했거나 취소된 발주 — 여기서 바로 휴지통으로 (2026-12-23) */
+        const del=document.createElement('button');del.className='del-btn';del.textContent='✕';del.style.marginLeft='4px';
+        del.title='이 발주 지우기 (중복 등록 · 취소) — 휴지통에서 되돌릴 수 있습니다';
+        del.addEventListener('click',async function(){
+          if(!canEdit()){ showToast('보기 전용입니다 — 수정 권한이 없습니다'); return; }
+          await syncPull(true);
+          const L=(lib.orders&&lib.orders[x.pid])||[], o=L.filter(function(z){ return z.id===x.oid; })[0];
+          if(!o){ showToast('발주를 찾지 못했습니다 — 새로고침해 주세요'); return; }
+          if(!confirm((o.date||'')+' '+(orderStore_(o)||'')+' 발주를 휴지통으로 옮길까요?\n'+(o.items||[]).map(function(i){ return i.name+' ×'+i.qty; }).join(', '))) return;
+          trashPush('order','아쿠아메디 '+(orderStore_(o)||'')+' · '+(o.date||'')+' 발주','품목 '+(o.items||[]).length+'개',{pid:x.pid},o);
+          L.splice(L.indexOf(o),1); persistLib(); refreshCurrentView(); showToast('휴지통으로 옮겼습니다');
+        });
+        cell.appendChild(del);
       }
       tb.appendChild(tr);
     });
@@ -8661,10 +8675,13 @@ function kkoOrderModal(pid){
 }
 /* 발주 목록에 넣기 — 지점마다 한 건.
    opt.quiet 이면 창을 닫지 않고 {n,dup,ids,date} 만 돌려줍니다 (이카운트 버튼이 같은 발주를 다시 쓰도록) */
-function kkoRegister_(pid,P,date,opt){
+async function kkoRegister_(pid,P,date,opt){
   opt=opt||{};
   if(!canEdit()){ showToast('보기 전용입니다 — 수정 권한이 없습니다'); return null; }
   if(!P||!P.blocks.length){ showToast('읽은 발주가 없습니다'); return null; }
+  /* 최신본을 받은 뒤 중복을 봅니다 — 12/22 베리뉴 홍대점이 1분 반 간격으로 두 번 들어가
+     출고 뒤에도 「보낼 발주」에 남았습니다 (다른 창에서 먼저 넣은 걸 모르고 또 넣음) */
+  try{ await syncPull(true); }catch(e){}
   const d=date||sboToday_();
   const list=ordersOf(pid); let n=0, dup=0; const ids=[];
   P.blocks.forEach(function(blk){
@@ -8712,7 +8729,7 @@ function kkoSbo_(P,date){
 /* 이카운트 판매입력 19열 — 발주를 먼저 등록하고, 패널(ecLines_)과 같은 줄을 냅니다.
    따로 만들지 않는 이유: 따로 만들면 패널에 같은 줄이 또 떠서 두 번 올라갑니다. */
 async function kkoEcount_(pid,P,date,asXlsx){
-  const r=kkoRegister_(pid,P,date,{quiet:true});
+  const r=await kkoRegister_(pid,P,date,{quiet:true});
   if(!r) return;
   const mk=r.date.slice(0,7), ids={};
   r.ids.forEach(function(x){ ids[x]=1; });
