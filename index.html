@@ -7053,6 +7053,7 @@ const SBO_CODES=[
 const SBO_TYPE={ready:'오프라인B2B_레디영', pharmmall:'온라인B2B_자사몰 약사전용관', barofarm:'온라인B2B_바로팜', aquamedi:'온라인B2B_아쿠아메디',
   gtsample:'무상출고',   /* 굿트리 공구 셀러 샘플 — 관리메모1 「굿트리 공구 셀러 샘플」 · 주문번호 GTS… (2026-12-23) */
   drdeep:'무상출고',   /* 닥터딥 체험단 시딩 — 관리메모1 「닥터딥 체험단 시딩」 · 주문번호 DRD… (2026-12-23) */
+  samplepm:'',   /* 내부샘플 중 파마스온 — 파마스온 사방넷 계정에는 등록된 발주 타입이 없어 비웁니다 (2026-12-28 화면 확인) */
   sample:'무상출고',   /* 내부샘플 — 발주 타입은 무상출고, 관리메모1 에 「내부샘플」 (2026-11-09 사용자 확인) */
   rysample:'오프라인B2B_레디영',
   owm:'오프라인B2B_옵티마', direct:'오프라인B2B_개인약국'};   /* 2026-12-18 사방넷 발주 타입 추가 (코드 31 · 32) */ /* 레디영 샘플 — 발주 타입은 레디영(사용자 요청 2026-11-30), 관리메모1 「레디영 샘플 · 용도」 · 주문번호 RYS…
@@ -7622,7 +7623,7 @@ async function sboOrderXlsx(chId,rows,opt){
   });
   /* opt.dry — 파일·복사 없이 줄만 돌려줍니다 (검증용) */
   if(opt.dry) return {n:aoa.length-1, noCode:Object.keys(noCode), noZip:Object.keys(noZip), aoa:aoa};
-  const tag0=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId==='owm'?'옵티마':chId==='direct'?'직거래약국':chId==='drdeep'?'닥터딥':chId==='gtsample'?'굿트리샘플':chId;
+  const tag0=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='samplepm'?'내부샘플_파마스온':chId==='rysample'?'레디영샘플':chId==='owm'?'옵티마':chId==='direct'?'직거래약국':chId==='drdeep'?'닥터딥':chId==='gtsample'?'굿트리샘플':chId;
   /* 표 복사 — 제목줄 없이 사방넷 발주등록 칸 순서 그대로 */
   if(opt.copy){
     const nc0=Object.keys(noCode), nz0=Object.keys(noZip);
@@ -7635,7 +7636,7 @@ async function sboOrderXlsx(chId,rows,opt){
   Object.keys(ws).forEach(function(k){ if(k[0]!=='!'&&ws[k]) ws[k].t='s'; });
   ws['!cols']=SBO_ORDER_HEAD.map(function(h){ return {wch:/주소|상품명/.test(h)?36:/메모/.test(h)?12:14}; });
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'발주등록');
-  const tag=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='rysample'?'레디영샘플':chId==='owm'?'옵티마':chId==='direct'?'직거래약국':chId==='drdeep'?'닥터딥':chId==='gtsample'?'굿트리샘플':chId;
+  const tag=chId==='ready'?'레디영':chId==='pharmmall'?'자사몰 약사전용관':chId==='barofarm'?'바로팜':chId==='influencer'?'인플루언서':chId==='aquamedi'?'아쿠아메디':chId==='sample'?'내부샘플':chId==='samplepm'?'내부샘플_파마스온':chId==='rysample'?'레디영샘플':chId==='owm'?'옵티마':chId==='direct'?'직거래약국':chId==='drdeep'?'닥터딥':chId==='gtsample'?'굿트리샘플':chId;
   XLSX.writeFile(wb,'사방넷_발주등록_'+tag+'_'+ship.replace(/-/g,'')+'.xlsx');
   const warn=[];
   const nc=Object.keys(noCode), nz=Object.keys(noZip);
@@ -12662,9 +12663,14 @@ const SAMPLE_ITEMS=(function(){
   ].forEach(function(x){ out.push({name:x[0],brand:'루솔브',base:x[0],code:[x[1],x[2]]}); });
   /* 아쿠엑소 — 사방넷 마스터 M996KR 「아쿠엑소 부스트업 앰플 클렌저 150ml」 (2026-11-09 실사 8개) */
   out.push({name:'아쿠엑소 부스트업 앰플 클렌저',brand:'아쿠엑소',base:'아쿠엑소 부스트업 앰플 클렌저',code:['M996KR','아쿠엑소 부스트업 앰플 클렌저 150ml']});
+  /* 파마스온 — 사방넷 풀필먼트 계정이 메라블과 다릅니다(acct). 주문 엑셀을 따로 뽑고, 입고도 상품코드로만 맞춥니다 (2026-12-28 사용자 공유 화면) */
+  [['바이오싱크 디본드 앰플','PMB001'],['바이오싱크 그린PTX 크림','PMB002'],['바이오싱크 아쿠필 클렌저','PMB003'],['파마스온 쇼핑백','PM000']
+  ].forEach(function(x){ out.push({name:x[0],brand:'파마스온',base:x[0],acct:'파마스온',code:[x[1],x[0]]}); });
   return out;
 })();
 function sampleItemOf_(n){ return SAMPLE_ITEMS.filter(function(x){ return x.name===n; })[0]||null; }
+/* 사방넷 계정 — '' = 메라블(기본), '파마스온' = 파마스온 계정 */
+function sampleAcct_(n){ const x=sampleItemOf_(n); return (x&&x.acct)||''; }
 function sampleSboCode_(si){
   if(si&&si.code!==undefined) return si.code;  /* 정해 준 코드 ('' = 코드 없음으로 비워 둠) */
   if(!si||!si.spec) return undefined;          /* 용량 구분 없는 품목은 평소처럼 */
@@ -12727,6 +12733,11 @@ function sampleAutoArrive_(so){
     if(!rs.length) return;
     const r0=rs[0], at=new Date().toISOString();
     const got=(o.items||[]).map(function(x){
+      /* 파마스온은 판매 품목표에 없어 이름으로 맞추면 메라블 품목으로 잘못 잡힐 수 있습니다 — 상품코드로만 */
+      if(sampleAcct_(x.item)){
+        const cd=sampleItemOf_(x.item).code[0];
+        return {item:x.item,qty:rs.filter(function(r){ return r.ic===cd; }).reduce(function(a,r){ return a+(Number(r.q)||0); },0)||Number(x.qty)||0};
+      }
       /* 원본과 소용량은 출고 기록에서 구분이 안 될 수 있어, 같은 품목이 둘이면 주문 수량을 씁니다 */
       const same=(o.items||[]).filter(function(y){ return k(y.item)===k(x.item); }).length>1;
       const q=same?0:rs.filter(function(r){ return k(r.i)===k(x.item); }).reduce(function(a,r){ return a+(Number(r.q)||0); },0);
@@ -12759,7 +12770,7 @@ function sampleOrderBox_(){
   const h=document.createElement('div');h.className='sec-h';
   const hs=document.createElement('span');hs.textContent='🛒 주문 ('+(open.length?'입고 대기 '+open.length+'건':'입고 대기 없음')+')';h.appendChild(hs);h.dataset.open='1';wrap.appendChild(h);
   const nh=document.createElement('div');nh.className='hint';nh.style.marginBottom='8px';
-  nh.textContent='사방넷 출고 엑셀을 올렸을 때 이 주문번호(SMP…)에 송장이 찍혀 있으면 재고에 자동으로 더합니다. 사방넷을 안 거친 주문은 「📥 입고 처리」로 직접 넣으세요.';
+  nh.textContent='사방넷 출고 엑셀을 올렸을 때 이 주문번호(SMP…)에 송장이 찍혀 있으면 재고에 자동으로 더합니다. 사방넷을 안 거친 주문은 「📥 입고 처리」로 직접 넣으세요. 파마스온은 사방넷 계정이 달라 엑셀이 따로 나옵니다 — 파마스온 계정에 올리고, 도착하면 「📥 입고 처리」를 누르세요.';
   wrap.appendChild(nh);
 
   /* 입고 대기 */
@@ -12770,7 +12781,7 @@ function sampleOrderBox_(){
     open.forEach(function(o){
       const tr=document.createElement('tr');
       const c0=document.createElement('td');c0.innerHTML='<div style="font-weight:700;"></div><div style="font-size:11px;color:var(--ink-mute);"></div>';
-      c0.firstChild.textContent=sampleWhen_(o.at);c0.lastChild.textContent=o.ono||'';tr.appendChild(c0);
+      c0.firstChild.textContent=sampleWhen_(o.at);c0.lastChild.textContent=(o.ono||'')+(o.acct?' · '+o.acct+' 계정':'');tr.appendChild(c0);
       const c1=document.createElement('td');c1.textContent=o.by||'';tr.appendChild(c1);
       const c2=document.createElement('td');c2.style.fontSize='12px';c2.textContent=(o.items||[]).map(function(x){ return x.item+' '+x.qty; }).join(' · ');tr.appendChild(c2);
       const c3=document.createElement('td');c3.style.fontSize='12px';c3.textContent=o.memo||'';tr.appendChild(c3);
@@ -12778,7 +12789,7 @@ function sampleOrderBox_(){
       (async function(){ try{ const so=await sboLoad();
         const rs=(so.rows||[]).filter(function(r){ return r.no===o.ono&&r.v; });
         if(rs.length){ const r=rs[0]; c4.style.color='var(--good)';c4.style.fontWeight='700';c4.textContent=String(r.fin||r.d||'').slice(5).replace('-','/')+' 출고 · '+(r.cr?r.cr+' ':'')+r.v; }
-        else c4.textContent='아직 출고 기록 없음';
+        else c4.textContent=o.acct?'도착하면 「입고 처리」를 눌러 주세요':'아직 출고 기록 없음';
       }catch(e){ c4.textContent=''; } })();
       const c5=document.createElement('td');c5.style.whiteSpace='nowrap';
       if(canEdit()){
@@ -12835,7 +12846,7 @@ function sampleOrderBox_(){
   names.slice().sort(function(a,b){ return (val(b)>0?1:0)-(val(a)>0?1:0); }).forEach(function(n){
     const q=sampleQty_(n), mn=sampleMin_(n), og=sampleOrdering_(n);
     const tr=document.createElement('tr'); if(q!=null&&q<mn) tr.className='smp-low';
-    const c0=document.createElement('td');c0.textContent=n;tr.appendChild(c0);
+    const c0=document.createElement('td');c0.textContent=n+(sampleAcct_(n)?' · '+sampleAcct_(n)+' 계정':'');tr.appendChild(c0);
     const c1=document.createElement('td');c1.style.cssText='text-align:right;font-family:var(--mono);';c1.textContent=q==null?'—':q;tr.appendChild(c1);
     const c2=document.createElement('td');c2.style.cssText='text-align:right;font-family:var(--mono);color:var(--ink-mute);';c2.textContent=mn;tr.appendChild(c2);
     const c2b=document.createElement('td');c2b.style.cssText='text-align:right;font-family:var(--mono);color:var(--ink-mute);';c2b.textContent=sampleMax_(n);tr.appendChild(c2b);
@@ -12871,27 +12882,33 @@ function sampleOrderBox_(){
     const recv=rI.value.trim(), tel=tI.value.trim(), addr=aI.value.trim();
     if(!recv||!addr){ showToast('받는 분 이름과 주소를 넣어 주세요'); return; }
     const ty=tyI.value.trim();
+    /* 사방넷 계정마다 파일과 주문번호를 나눕니다 — 메라블 먼저, 파마스온 다음 (2026-12-28) */
+    const groups=['','파마스온'].map(function(a){ return {acct:a,items:items.filter(function(x){ return sampleAcct_(x.item)===a; })}; }).filter(function(g){ return g.items.length; });
+    if(copy&&groups.length>1){ showToast('메라블과 파마스온은 사방넷 계정이 달라 한 번에 복사할 수 없습니다 — 한쪽 수량만 넣고 복사하거나 엑셀로 받으세요'); return; }
     const S0=sampleRO_();
     const ymd=day.replace(/-/g,'').slice(2);
-    let k=1; while((S0.orders||[]).some(function(o){ return o.ono==='SMP'+ymd+'-'+k; })) k++;
-    const ono='SMP'+ymd+'-'+k;
     const memo=mI.value.trim();
     if(ty&&ty!==sboTypeOf_('sample')){ lib.sboType=Object.assign({},lib.sboType||{},{sample:ty}); }
-    const rows=items.map(function(x){ const si=sampleItemOf_(x.item)||{}; const sc=sampleSboCode_(si);
-      return {store:recv,addr:addr,tel:tel,item:sc===''?x.item:(si.base||x.item),code:sc,qty:x.qty,ono:ono,date:day,
-      memo1:'내부샘플 주문 · '+by,memo2:(day.slice(5).replace('-','/')+' '+by+' 주문'+(memo?' · '+memo:'')),msg:'내부 샘플'}; });
-    const res=await sboOrderXlsx('sample',rows,copy?{copy:true}:{});
-    if(!res) return;
+    const used=(S0.orders||[]).map(function(o){ return o.ono; }), recs=[];
+    for(const g of groups){
+      let k=1; while(used.indexOf('SMP'+ymd+'-'+k)>=0) k++;
+      const ono='SMP'+ymd+'-'+k; used.push(ono);
+      const rows=g.items.map(function(x){ const si=sampleItemOf_(x.item)||{}; const sc=sampleSboCode_(si);
+        return {store:recv,addr:addr,tel:tel,item:sc===''?x.item:(si.base||x.item),code:sc,qty:x.qty,ono:ono,date:day,
+        memo1:'내부샘플 주문 · '+by,memo2:(day.slice(5).replace('-','/')+' '+by+' 주문'+(memo?' · '+memo:'')),msg:'내부 샘플'}; });
+      const res=await sboOrderXlsx(g.acct?'samplepm':'sample',rows,copy?{copy:true}:{});
+      if(!res) return;
+      recs.push({id:'o'+Date.now().toString(36)+(g.acct?'p':''),at:new Date(day+'T'+new Date().toTimeString().slice(0,8)).toISOString(),by:by,ono:ono,items:g.items,memo:memo,recv:recv,acct:g.acct});
+    }
     await sampleDo_(function(s){
       /* 최신본을 받아 온 뒤라 발주 타입도 여기서 다시 적습니다 */
       if(ty) lib.sboType=Object.assign({},lib.sboType||{},{sample:ty});
       s.ship={recv:recv,tel:tel,addr:addr};
-      s.orders=s.orders||[];
-      s.orders.unshift({id:'o'+Date.now().toString(36),at:new Date(day+'T'+new Date().toTimeString().slice(0,8)).toISOString(),by:by,ono:ono,items:items,memo:memo,recv:recv});
+      s.orders=recs.concat(s.orders||[]);
       return true;
     });
     samplePlan={};
-    showToast('주문 기록했습니다 — '+ono+' · '+items.length+'품목');
+    showToast('주문 기록했습니다 — '+recs.map(function(o){ return (o.acct?o.acct+' 계정 ':'')+o.ono+' '+o.items.length+'품목'; }).join(' / ')+(recs.length>1?' — 파일 2개를 각 계정에 올리세요':''));
   };
   go.addEventListener('click',function(){ run(false); });
   cp.addEventListener('click',function(){ run(true); });
