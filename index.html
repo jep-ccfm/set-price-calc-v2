@@ -7760,7 +7760,7 @@ function sboMerge(store,lines,oldInv){
       return;
     }
     const it=sboItem_(L['출고상품명']);
-    if(!it.known) w('「'+L['출고상품명']+'」('+L['상품코드']+') — 품목표에서 못 찾았습니다');
+    if(!it.known&&!(isSmp&&SAMPLE_ITEMS.some(function(x){ return x.acct&&x.code&&x.code[0]===L['상품코드']; }))) w('「'+L['출고상품명']+'」('+L['상품코드']+') — 품목표에서 못 찾았습니다');
     const ch=isRys?{memo:'레디영 샘플'}:isInf?{memo:'인플루언서 체험단'}:isSmp?{memo:'내부샘플'}:SBO_CHANNELS.filter(function(c){ return c.re.test(type); })[0];
     if(!ch) w('발주타입 「'+type+'」 을 어느 채널로 볼지 모릅니다');
     const tel=L['전화번호1']||L['전화번호2']||'';
@@ -12773,7 +12773,7 @@ function sampleOrderBox_(){
   const h=document.createElement('div');h.className='sec-h';
   const hs=document.createElement('span');hs.textContent='🛒 주문 ('+(open.length?'입고 대기 '+open.length+'건':'입고 대기 없음')+')';h.appendChild(hs);h.dataset.open='1';wrap.appendChild(h);
   const nh=document.createElement('div');nh.className='hint';nh.style.marginBottom='8px';
-  nh.textContent='사방넷 출고 엑셀을 올렸을 때 이 주문번호(SMP…)에 송장이 찍혀 있으면 재고에 자동으로 더합니다. 사방넷을 안 거친 주문은 「📥 입고 처리」로 직접 넣으세요. 루솔브 · 파마스온은 사방넷 계정이 달라 엑셀이 따로 나옵니다 — 각 계정에 올리고, 도착하면 「📥 입고 처리」를 누르세요.';
+  nh.textContent='사방넷 출고 엑셀을 올렸을 때 이 주문번호(SMP…)에 송장이 찍혀 있으면 재고에 자동으로 더합니다. 사방넷을 안 거친 주문은 「📥 입고 처리」로 직접 넣으세요. 루솔브 · 파마스온은 사방넷 계정이 달라 발주 엑셀이 따로 나옵니다 — 각 계정에 올리고, 출고 엑셀도 그 계정의 출고조회에서 받아 홈에 올리면 똑같이 자동으로 더합니다.';
   wrap.appendChild(nh);
 
   /* 입고 대기 */
@@ -12792,7 +12792,7 @@ function sampleOrderBox_(){
       (async function(){ try{ const so=await sboLoad();
         const rs=(so.rows||[]).filter(function(r){ return r.no===o.ono&&r.v; });
         if(rs.length){ const r=rs[0]; c4.style.color='var(--good)';c4.style.fontWeight='700';c4.textContent=String(r.fin||r.d||'').slice(5).replace('-','/')+' 출고 · '+(r.cr?r.cr+' ':'')+r.v; }
-        else c4.textContent=o.acct?'도착하면 「입고 처리」를 눌러 주세요':'아직 출고 기록 없음';
+        else c4.textContent=o.acct?'아직 출고 기록 없음 — '+o.acct+' 계정 출고 엑셀을 올리거나 「입고 처리」':'아직 출고 기록 없음';
       }catch(e){ c4.textContent=''; } })();
       const c5=document.createElement('td');c5.style.whiteSpace='nowrap';
       if(canEdit()){
