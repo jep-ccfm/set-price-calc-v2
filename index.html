@@ -6650,11 +6650,19 @@ async function importRyOrders(logEl,onDone){
 
   /* 한 행 = 한 품목이므로 메일ID 로 발주 한 건씩 묶습니다 */
   const byMail={}, seq=[];
+  /* 품목 칸이 숫자뿐이거나 수량이 0 이면 메일 표가 밀려 읽힌 것 — 그 발주는 통째로 등록하지 않습니다.
+     (2026-12-29 레디영이 발주서에 「바코드」 칸을 넣어 900 아이크림 30개가 900개로 읽혔습니다) */
+  const keyOf=r=>String(c.mail>=0?(r[c.mail]||''):'')||(String(r[c.date]||'')+'|'+String(r[c.store]||''));
+  const bad={};
+  rows.forEach(r=>{
+    const name=String(r[c.name]||'').trim();
+    if(name&&(/^[\d\s-]+$/.test(name)||ryNum(r[c.qty])<=0)) bad[keyOf(r)]=String(r[c.date]||'').slice(0,10)+' '+String(r[c.store]||'').trim();
+  });
   rows.forEach(r=>{
     const name=String(r[c.name]||'').trim();
     if(!name) return;
-    const key=String(c.mail>=0?(r[c.mail]||''):'')||
-      (String(r[c.date]||'')+'|'+String(r[c.store]||''));
+    const key=keyOf(r);
+    if(bad[key]) return;
     if(!byMail[key]){
       byMail[key]={mailId:String(c.mail>=0?(r[c.mail]||''):''),
         date:String(r[c.date]||'').slice(0,10),
@@ -6695,14 +6703,17 @@ async function importRyOrders(logEl,onDone){
     added++;
   });
 
+  const badL=Object.values(bad);
+  const badMsg=badL.length?NL+'⚠ 품목을 잘못 읽은 발주 '+badL.length+'건은 등록하지 않았습니다 — '+badL.join(' / ')+
+    NL+'   레디영 발주서 양식이 바뀐 것 같습니다. 수집 스크립트(레디영_발주메일_수집.gs)를 확인해 주세요.':'';
   if(fixed&&!added) persistLib();
   if(added){
     list.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
     persistLib();
     if(logEl) logEl.textContent='신규 발주 '+added+'건'+(dup?' · 이미 등록 '+dup+'건':'')+
       (blocked?' · 중복·취소로 거른 '+blocked+'건':'')+
-      NL+lines.join(NL);
-    showToast('레디영 발주 '+added+'건을 등록했습니다');
+      NL+lines.join(NL)+badMsg;
+    showToast('레디영 발주 '+added+'건을 등록했습니다'+(badL.length?' · ⚠ 못 읽은 발주 '+badL.length+'건':''));
 
     /* 처음 보는 지점·품목을 모읍니다 — 레디영은 지점을 계속 여는데
        목록에 없으면 2km 판정도 집계도 빠집니다 */
@@ -6728,8 +6739,8 @@ async function importRyOrders(logEl,onDone){
     }
   }else{
     if(logEl) logEl.textContent='새로 등록할 발주가 없습니다'+(dup?' (이미 등록 '+dup+'건)':'')+
-      (blocked?' · 중복·취소로 거른 '+blocked+'건':'');
-    showToast('새 발주가 없습니다');
+      (blocked?' · 중복·취소로 거른 '+blocked+'건':'')+badMsg;
+    showToast(badL.length?'⚠ 품목을 잘못 읽은 발주 '+badL.length+'건 — 등록하지 않았습니다':'새 발주가 없습니다');
   }
   if(onDone) onDone();
 }
