@@ -3396,7 +3396,10 @@ function buildRyShipList(){
         const pre=(g.oids||[]).map(function(id){ return 'ry|ord|'+id+'|'; });
         ts.appendChild(stmtOrderBtn_(function(b){
           stmtForOrder_('ready',String(g.date||'').slice(0,7),function(o){
-            return pre.some(function(p){ return String(o.key||'').indexOf(p)===0; }); },b);
+            return pre.some(function(p){ return String(o.key||'').indexOf(p)===0; }); },b,
+            /* 기획세트(보관센터 발주)는 매출 줄이 없어 따로 넘깁니다 — 수량만 적힌 출고명세서로 */
+            g.items.filter(function(x){ return !!ryPromoSetOf_(x.item); })
+              .map(function(x){ return {date:g.date,store:g.store,item:x.item,qty:Number(x.qty)||0}; }));
         }));
         tr.appendChild(ts);
       }
@@ -5553,7 +5556,10 @@ function stmtVouchers_(lines){
   lines.forEach(function(o){
     if(o.ask) return;   /* 테스터 섞임을 아직 안 정한 줄은 뺍니다 */
     const vk=o.date+'|'+(o.vcode||o.vname);
-    const k=vk+'|'+(o.vname||'');
+    const k=vk+'|'+(o.vname||'')+(o.setShip?'|set':'');
+    if(!g[k]&&o.setShip){   /* 기획세트 출고명세서 — 전표가 아니라 일련번호를 쓰지 않습니다 */
+      g[k]={date:o.date,seq:'',setShip:true,vcode:o.vcode||'',vname:o.vname||'',lines:[],od:{}}; order.push(k);
+    }
     if(!g[k]){
       let sq=o.seq||1;
       if(seenVk[vk]) sq=maxSeq[o.date]=(maxSeq[o.date]||0)+1;
@@ -5578,28 +5584,29 @@ function stmtFileName_(v){
   const ds=Object.keys(v.od).sort(); const a=ds[0]||v.date, b=ds[ds.length-1]||v.date;
   const dot=function(d){ return d.replace(/-/g,'.'); };
   const per=a===b?dot(a):dot(a)+'~'+b.slice(5).replace('-','.');
-  return per+'_'+stmtShort_(v).replace(/[\\/:*?"<>|]/g,'');
+  return per+'_'+stmtShort_(v).replace(/[\\/:*?"<>|]/g,'')+(v.setShip?'_기획세트_출고명세서':'');
 }
 function stmtCopyHtml_(v){
   const S=SETTLE_SUPPLIER, e=settleEsc_, fm=function(x){ return fmt(x); };
   let rows='';
   v.lines.forEach(function(o){
     rows+='<tr><td>'+e(String(o.date).slice(5).replace('-','/'))+'</td><td class="l">'+e(o.ecName||o.item)+'</td>'+
-      '<td>'+fm(o.qty)+'개</td><td>'+fm(o.unit)+'</td><td>'+fm(o.supply)+'</td><td>'+fm(o.vat)+'</td></tr>';
+      '<td>'+fm(o.qty)+'개</td>'+(v.setShip?'<td>-</td><td>-</td><td>-</td>':'<td>'+fm(o.unit)+'</td><td>'+fm(o.supply)+'</td><td>'+fm(o.vat)+'</td>')+'</tr>';
   });
   for(let i=v.lines.length;i<STMT_ROWS;i++) rows+='<tr class="em"><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
   return '<div class="cp">'+
-    '<div class="hd"><div class="hl"><div class="tt">거래명세서</div>'+
+    '<div class="hd"><div class="hl"><div class="tt">'+(v.setShip?'출고명세서':'거래명세서')+'</div>'+
       '<div class="rc"><div class="rn">'+e(v.vname||v.vcode)+' 貴 中</div><div class="rt">☎</div></div></div>'+
-    '<table class="sp"><tr><th rowspan="4" class="v">공<br>급<br>자</th><th>일련번호</th><td>'+e(v.date.replace(/-/g,'/'))+' -'+v.seq+'</td><th>TEL</th><td>'+e(STMT_SUPPLIER_TEL)+'</td></tr>'+
+    '<table class="sp"><tr><th rowspan="4" class="v">공<br>급<br>자</th><th>일련번호</th><td>'+e(v.date.replace(/-/g,'/'))+(v.setShip?'':' -'+v.seq)+'</td><th>TEL</th><td>'+e(STMT_SUPPLIER_TEL)+'</td></tr>'+
       '<tr><th>사업자등록<br>번호</th><td>'+e(S.bizNo)+'</td><th>성명</th><td>'+e(String(S.ceo).replace(/,\s*/g,','))+'</td></tr>'+
       '<tr><th>상호</th><td colspan="3">'+e(S.name)+'</td></tr>'+
       '<tr><th>주소</th><td colspan="3">'+e(S.addr)+'</td></tr></table></div>'+
-    '<div class="am"><span>금&nbsp;&nbsp;액 : '+wonKorean(v.t.total)+'원 정</span><span>(₩'+fm(v.t.total)+')</span></div>'+
+    (v.setShip?'<div class="am"><span>대금 : 본사 기획세트 발주에 포함'+(function(){ const d=ryPromoBulkOrders_().map(function(o){ return String(o.date||''); }).filter(Boolean).sort()[0]; return d?' ('+e(d.replace(/-/g,'.'))+')':''; })()+'</span><span>총 '+fm(v.t.qty)+'개</span></div>'
+      :'<div class="am"><span>금&nbsp;&nbsp;액 : '+wonKorean(v.t.total)+'원 정</span><span>(₩'+fm(v.t.total)+')</span></div>')+
     '<table class="it"><thead><tr><th style="width:9%">일자</th><th>품목명[규격]</th><th style="width:7%">수량(단위<br>포함)</th><th style="width:8%">단가</th><th style="width:10%">공급가액</th><th style="width:9%">부가세</th></tr></thead>'+
       '<tbody>'+rows+'</tbody></table>'+
-    '<table class="ft"><tr><th>수량</th><td>'+fm(v.t.qty)+'</td><th>공급가액</th><td>'+fm(v.t.supply)+'</td><th>VAT</th><td>'+fm(v.t.vat)+'</td>'+
-      '<th>합계</th><td>'+fm(v.t.total)+'</td><th>인수</th><td>인</td></tr></table>'+
+    '<table class="ft"><tr><th>수량</th><td>'+fm(v.t.qty)+'</td>'+(v.setShip?'':'<th>공급가액</th><td>'+fm(v.t.supply)+'</td><th>VAT</th><td>'+fm(v.t.vat)+'</td>'+
+      '<th>합계</th><td>'+fm(v.t.total)+'</td>')+'<th>인수</th><td>인</td></tr></table>'+
   '</div>';
 }
 const STMT_RULES=[
@@ -5653,23 +5660,34 @@ async function stmtPdfBlob_(v){
 /* 한 달 · 한 채널 → 「N월 ○○ 거래명세서」 폴더 ZIP (전표 하나면 PDF 한 장) */
 /* 출고할 발주 한 건 → 그 발주의 거래명세서 (2026-12-18)
    판매입력 패널과 같은 줄(ecLines_)에서 이 발주 줄만 골라 같은 양식으로 만듭니다. */
-async function stmtForOrder_(chId,mk,pred,btn){
+/* 기획세트 지점 출고 줄 — 대금은 본사 720개 발주(12/4)에 이미 들어가 금액 없이 수량만 적습니다 (2026-12-29) */
+async function stmtSetLines_(sets){
+  if(!sets||!sets.length) return [];
+  const M=await ecMasters_();
+  return sets.map(function(x){
+    const v=ecVendorRY_(M,x.store), ps=ryPromoSetOf_(x.item);
+    return {date:String(x.date||'').slice(0,10),vcode:v?v.code:'',vname:v?v.name:x.store,item:x.item,ecName:ps?ps.name:x.item,
+      qty:x.qty,unit:0,supply:0,vat:0,memo:'',setShip:true};
+  });
+}
+async function stmtForOrder_(chId,mk,pred,btn,sets){
   const label=btn?btn.textContent:'';
   try{
     if(btn){ btn.disabled=true; btn.textContent='찾는 중…'; }
     const res=await ecLines_(chId,mk);
-    const ls=(res.lines||[]).filter(pred);
+    const ls=(res.lines||[]).filter(pred), setLs=await stmtSetLines_(sets);
+    if(!ls.length&&res.ryErr&&setLs.length) showToast('배송요청시트를 읽지 못했습니다 — 일반 품목이 있으면 명세서에서 빠집니다');
     if(btn){ btn.disabled=false; btn.textContent=label; }
-    if(!ls.length){ showToast('이 발주의 판매입력 줄을 찾지 못했습니다 — 홈 「🧾 이카운트 판매입력」에서 확인해 주세요'); return; }
+    if(!ls.length&&!setLs.length){ showToast(res.ryErr?'배송요청시트를 읽지 못해 거래명세서를 못 만들었습니다 ('+res.ryErr+') — 잠시 뒤 다시 눌러 주세요':'이 발주의 거래명세서 줄을 찾지 못했습니다 — 새로고침한 뒤 발주를 다시 가져와 주세요'); return; }
     const miss=ls.filter(function(o){ return !o.supply; }).length;
     if(miss&&!confirm('단가가 없는 품목이 '+miss+'줄 있습니다 (0원으로 찍힙니다). 그래도 받을까요?')) return;
-    await stmtDownload(chId,mk,ls,btn);
+    await stmtDownload(chId,mk,ls.concat(setLs),btn);
   }catch(e){ if(btn){ btn.disabled=false; btn.textContent=label; } showToast((e&&e.message)||'거래명세서를 만들지 못했습니다'); }
 }
 function stmtOrderBtn_(onClick){
   const b=document.createElement('button');b.type='button';b.className='icon-btn';
   b.style.cssText='font-size:11.5px;padding:3px 8px;white-space:nowrap;';
-  b.textContent='📄 거래명세서';b.title='이카운트에서 받던 거래명세서 양식 그대로 이 발주만 PDF 로 받습니다';
+  b.textContent='📄 거래명세서';b.title='이 발주만 거래명세서 PDF 로 받습니다';
   b.addEventListener('click',function(){ onClick(b); });
   return b;
 }
@@ -8925,7 +8943,7 @@ async function ecLines_(ch,mk){
        나중에 사방넷 출고가 들어오면 발주 대조(같은 송장 · 같은 품목)로 그 발주에 흡수해 두 번 안 나옵니다.
        예외 — 그 발주의 출고 줄을 이미 이카운트에 올렸으면(예전 방식) 출고 줄을 그대로 두고 발주 줄은 안 만듭니다. */
     const ED=ecDoneOf_(), absorb={}, absorbed=[];
-    let vr=null; try{ vr=await ryVerifyCached_(); }catch(e){ vr=null; }
+    let vr=null; try{ vr=await ryVerifyCached_(); }catch(e){ vr=null; out.ryErr=(e&&e.message)||'연결 실패'; }
     if(vr){
       const ik_=function(n){ return itemKey(itemLabel(n)); };
       const shipBy={};   /* 송장|품목 → 사방넷 출고 줄 열쇠 */
@@ -9227,15 +9245,17 @@ async function ecLines_(ch,mk){
     if(!slot[g]){ seq[o.date]=(seq[o.date]||0)+1; slot[g]=seq[o.date]; }
     o.seq=slot[g];
   });
-  return {lines:out,skipped:skipped,merged:merged,ask:ask,kk:kkAll,absorbed:out.absorbed||[]};
+  return {lines:out,skipped:skipped,merged:merged,ask:ask,kk:kkAll,absorbed:out.absorbed||[],ryErr:out.ryErr||''};
 }
 /* 레디영 발주 기준 판매입력 시작일 — 이 날 이후 발주 메일은 등록 즉시 판매입력 줄이 됩니다 (2026-12-07) */
 const RY_ORD_FROM='2026-12-01';
 /* 발주 대조는 배송요청시트·사방넷을 다 읽어 무겁습니다 — 달마다 ecLines_ 를 부를 때 1분 안엔 한 번만 */
 let ryVerifyMemo=null;
 function ryVerifyCached_(){
-  if(ryVerifyMemo&&Date.now()-ryVerifyMemo.at<60*1000) return ryVerifyMemo.p;
-  const p=ryVerifyRows(); ryVerifyMemo={at:Date.now(),p:p};
+  /* 발주가 바뀌면(가져오기·지우기·최신본 받기) 1분이 안 됐어도 다시 셉니다 —
+     방금 가져온 신라면세점 발주가 거래명세서에서 「줄을 찾지 못했습니다」로 떴습니다 (2026-12-29) */
+  if(ryVerifyMemo&&ryVerifyMemo.lib===lib&&ryVerifyMemo.rev===libRev&&Date.now()-ryVerifyMemo.at<60*1000) return ryVerifyMemo.p;
+  const p=ryVerifyRows(); ryVerifyMemo={at:Date.now(),p:p,lib:lib,rev:libRev};
   p.catch(function(){ ryVerifyMemo=null; });
   return p;
 }
