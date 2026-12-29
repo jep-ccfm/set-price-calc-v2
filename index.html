@@ -6689,7 +6689,16 @@ async function importRyOrders(logEl,onDone){
   seq.forEach(k=>{
     const d=byMail[k];
     /* 이미 등록한 발주는 건너뜁니다 (메일ID 기준) */
-    if(d.mailId && list.some(o=>o.mailId===d.mailId)){ dup++; return; }
+    const ex=d.mailId?list.find(o=>o.mailId===d.mailId):null;
+    if(ex){
+      /* 전에 품목 자리에 바코드가 들어간 채 등록된 발주는 제대로 읽은 품목으로 바꿉니다 (2026-12-29) */
+      if((ex.items||[]).some(i=>/^[\d\s-]+$/.test(String(i.name||'')))){
+        ex.items=d.items.map(i=>({name:i.name,qty:i.qty,unit:i.unit,supply:i.supply}));
+        ex.total=d.total||d.items.reduce((a,b)=>a+(b.supply||0),0);
+        lines.push('🔧 '+d.date+' '+d.store+' — 바코드로 들어간 품목을 고쳤습니다'); fixed++;
+      }
+      dup++; return;
+    }
     if(!d.mailId && list.some(o=>o.date===d.date&&o.store===d.store)){ dup++; return; }
     /* 「중복·취소」로 지운 건은 다시 올리지 않습니다 */
     if(orderDropped('ready',d)){ blocked++; return; }
@@ -6739,7 +6748,7 @@ async function importRyOrders(logEl,onDone){
     }
   }else{
     if(logEl) logEl.textContent='새로 등록할 발주가 없습니다'+(dup?' (이미 등록 '+dup+'건)':'')+
-      (blocked?' · 중복·취소로 거른 '+blocked+'건':'')+badMsg;
+      (blocked?' · 중복·취소로 거른 '+blocked+'건':'')+(lines.length?NL+lines.join(NL):'')+badMsg;
     showToast(badL.length?'⚠ 품목을 잘못 읽은 발주 '+badL.length+'건 — 등록하지 않았습니다':'새 발주가 없습니다');
   }
   if(onDone) onDone();
