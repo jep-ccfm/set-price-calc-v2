@@ -7143,12 +7143,13 @@ function sboToday_(){
    잡히지 않게 합니다. 끝나면 「출고할 주문」의 단추로 끕니다 (매출·정산은 주문 수량 그대로). */
 /* 기간 — 주문일 기준 10/1~11/30 (11/30 까지 연장 2026-10-28). 끝나면 따로 끄지 않아도 증정이 빠집니다 */
 /* 12월도 5+1 그대로 — 12/31 주문까지 (12월 프로모션 EVENT 1, 본부장 컨펌 2026-11-25) */
-const BF_PROMO_DEF={on:true,buy:5,get:1,from:'2026-10-01',to:'2026-12-31',label:'바로팜 프로모션 5+1'};
-/* ---------- 12월 프로모션 EVENT 2 · 구매 금액별 사은품 (2026-12-01~12-31) ----------
+/* 1월도 5+1 · 금액별 사은품 그대로 — 1/31 주문까지 (본부장 컨펌 2026-12-10 · 바로팜 제출 12/24). 다음 달에 이어지면 여기와 BF_AMT_GIFT 의 to 를 같이 늘립니다 */
+const BF_PROMO_DEF={on:true,buy:5,get:1,from:'2026-10-01',to:'2027-01-31',label:'바로팜 프로모션 5+1'};
+/* ---------- 12월 프로모션 EVENT 2 · 구매 금액별 사은품 (2026-12-01~2027-01-31) ----------
    주문 한 건 결제금액(부가세 포함 판매금액)이 20만 원 이상 → 유쎄라블 올페이스 텐션 마스크팩 5매,
    30만 원 이상 → 유쎄라블·루비알엔 앰플 겔 마스크 각 3매. 구간별로 해당 혜택만 (중복 없음).
    사은품은 창고에서 주문과 같이 나가야 하므로 「출고할 주문」 · 사방넷 발주 엑셀에 0원 줄로 붙습니다 (5+1 안 붙음). */
-const BF_AMT_GIFT={from:'2026-12-01',to:'2026-12-31',tiers:[
+const BF_AMT_GIFT={from:'2026-12-01',to:'2027-01-31',tiers:[
   {min:300000,label:'30만원 이상 사은품',items:[['유쎄라블 앰플 겔 마스크',3],['루비알엔 앰플 겔 마스크',3]]},
   {min:200000,label:'20만원 이상 사은품',items:[['유쎄라블 올페이스 텐션 마스크팩',5]]}]};
 function bfAmtGift_(d){
@@ -7156,7 +7157,9 @@ function bfAmtGift_(d){
   const t=Number(d.total)||0;
   return BF_AMT_GIFT.tiers.filter(function(x){ return t>=x.min; })[0]||null;
 }
-function bfPromo_(){ const v=lib.bfPromo; return Object.assign({},BF_PROMO_DEF,(v&&typeof v==='object')?v:{}); }
+function bfPromo_(){ const v=lib.bfPromo; const P=Object.assign({},BF_PROMO_DEF,(v&&typeof v==='object')?v:{});
+  if(String(P.to||'')<BF_PROMO_DEF.to) P.to=BF_PROMO_DEF.to;   /* 켜고 끈 기록에 옛 종료일이 남아 있어도 연장된 기간을 씁니다 */
+  return P; }
 function bfBonus_(q,date){ const P=bfPromo_(); if(!P.on||!P.buy) return 0;
   const d=String(date||'').slice(0,10); if(d&&((P.from&&d<P.from)||(P.to&&d>P.to))) return 0;
   return Math.floor((Number(q)||0)/P.buy)*(P.get||1); }
@@ -7365,7 +7368,7 @@ function buildBfKitList_(){
   }
   wrap.appendChild(h);
   const nt=document.createElement('div');nt.className='hint';nt.style.margin='-4px 0 10px';
-  if(bfKitMonth>=BF_KIT_JAN.slice(0,7)) nt.innerHTML='<b>1월 조건</b> — 한 주문의 <b>결제금액이 '+(BF_JAN_MIN/10000)+'만원 이상</b>이면 X배너를 줍니다(수량 조건 없음). 주는 배너는 <b>그 주문에서 가장 많이 산 라인</b>이고, <b>그 라인을 전에 이미 받았으면 그 다음으로 많이 산 라인</b>을 줍니다. 전 라인을 이미 받았으면 배너 없음. <b>쇼카드</b> 그 라인 주문 품목당 1장 · <b>포인트 스티커</b> 그 라인 주문 수량만큼. 자사 직배송이라 사방넷 발주 엑셀엔 넣지 않습니다.';
+  if(bfKitMonth>=BF_KIT_JAN.slice(0,7)) nt.innerHTML='<b>1월 조건</b> — 한 주문의 <b>결제금액이 '+(BF_JAN_MIN/10000)+'만원 이상</b>이면 X배너를 줍니다(수량 조건 없음). 주는 배너는 <b>그 주문에서 가장 많이 산 라인</b>이고, <b>그 라인을 전에 이미 받았으면 그 다음으로 많이 산 라인</b>을 줍니다. 전 라인을 이미 받았으면 배너 없음. <b>쇼카드</b> 그 라인 주문 품목당 1장 · <b>포인트 스티커</b> 그 라인 주문 수량만큼. <b>2월부터 순차 발송</b>. 자사 직배송이라 사방넷 발주 엑셀엔 넣지 않습니다.';
   else if(bfKitMonth>=BF_KIT_DEC.slice(0,7)) nt.innerHTML='<b>12월 조건</b> — 한 주문에서 라인별(유쎄라블·루비알엔·비타터닝)로 <b>앰플 10개 이상</b> 「또는」 <b>크림 10개 이상</b>이면 그 라인 홍보물을 줍니다. <b>앰플·크림은 합산하지 않습니다</b>(앰플 6 + 크림 6 = 미달) · <b>아이크림은 대상 아님</b> · 세트 속 품목 포함 · 5+1 증정분 제외. <b>1월부터 순차 발송</b> · 자사 직배송이라 사방넷 발주 엑셀엔 넣지 않습니다.<br>'+
     '<b>X배너</b> 약국·라인마다 1개 (10~11월에 같은 라인을 받았으면 없음 · 한국어 + 중/영/일, 결제 「요청사항」) · <b>쇼카드</b> 첫 구매 때 그 라인 주문 품목당 1장 · <b>포인트 스티커</b> 그 라인 주문 수량만큼. 보낸 줄은 「보냄」을 누르세요.';
   else nt.innerHTML='이벤트 기간(10/1~11/30) <b>세트 주문</b> 약국에 주는 홍보물입니다 — 지금은 <b>'+mN+'월 주문</b>만 봅니다 (바로팜 이벤트 혜택 2 · <b>11월부터 순차 발송</b> · <b>자사 직배송</b>이라 사방넷 발주 엑셀엔 넣지 않습니다).<br>'+
@@ -10293,12 +10296,12 @@ function shipOrderRows_(ch,storeName,showShipped){
         }
         out.push(row);
       });
-      /* 12월 구매 금액별 사은품 — 0원 줄로 붙여 사방넷 발주 · 출고 대조에 같이 갑니다 */
+      /* 구매 금액별 사은품 (12월~) — 0원 줄로 붙여 사방넷 발주 · 출고 대조에 같이 갑니다 */
       const gt=ch==='barofarm'?bfAmtGift_(d):null;
       if(gt) gt.items.forEach(function(x){
         out.push({date:d.date||'',store:d.branch||'미상',addr:m['배송지']||'',tel:telFix_(m['전화']),
-          item:x[0],qty:x[1],total:0,serial:d.serial||'',bfShip:String(d.shipDate||''),gift:'12월 '+gt.label,
-          memo1:'바로팜 12월 프로모션 · '+gt.label,memo2:'발주 '+(d.date||'')+' · 구매 '+fmt(Number(d.total)||0)+'원'});
+          item:x[0],qty:x[1],total:0,serial:d.serial||'',bfShip:String(d.shipDate||''),gift:(+String(d.date||'').slice(5,7))+'월 '+gt.label,
+          memo1:'바로팜 '+(+String(d.date||'').slice(5,7))+'월 프로모션 · '+gt.label,memo2:'발주 '+(d.date||'')+' · 구매 '+fmt(Number(d.total)||0)+'원'});
       });
     });
   });
